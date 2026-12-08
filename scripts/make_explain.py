@@ -633,11 +633,17 @@ OLD_MENU = L("Articles", "Posts", "Artículos", "Artigos", "Artikel")
 OLD_DESC = L("Write-ups et exercices, comme mes exercices de cryptographie.", "Write-ups and exercises, such as my cryptography exercises.",
              "Write-ups y ejercicios, como mis ejercicios de criptografía.", "Write-ups e exercícios, como os meus exercícios de criptografia.",
              "Write-ups und Übungen, etwa meine Kryptografie-Übungen.")
-NEW_DESC = L("Explications interactives (TLS, Kerberoasting, injection SQL) et write-ups.",
-             "Interactive explainers (TLS, Kerberoasting, SQL injection) and write-ups.",
-             "Explicaciones interactivas (TLS, Kerberoasting, inyección SQL) y write-ups.",
-             "Explicações interativas (TLS, Kerberoasting, injeção SQL) e write-ups.",
-             "Interaktive Erklärungen (TLS, Kerberoasting, SQL-Injection) und Write-ups.")
+PREV_DESC = L("Explications interactives (TLS, Kerberoasting, injection SQL) et write-ups.",
+              "Interactive explainers (TLS, Kerberoasting, SQL injection) and write-ups.",
+              "Explicaciones interactivas (TLS, Kerberoasting, inyección SQL) y write-ups.",
+              "Explicações interativas (TLS, Kerberoasting, injeção SQL) e write-ups.",
+              "Interaktive Erklärungen (TLS, Kerberoasting, SQL-Injection) und Write-ups.")
+NEW_DESC = L("17 explications interactives (web, Active Directory, réseau, détection, bas niveau) et write-ups.",
+             "17 interactive explainers (web, Active Directory, network, detection, low level) and write-ups.",
+             "17 explicaciones interactivas (web, Active Directory, red, detección, bajo nivel) y write-ups.",
+             "17 explicações interativas (web, Active Directory, rede, deteção, baixo nível) e write-ups.",
+             "17 interaktive Erklärungen (Web, Active Directory, Netzwerk, Erkennung, Low Level) und Write-ups.",
+             "17 интерактивных объяснений (веб, Active Directory, сеть, обнаружение, низкий уровень) и разборы.")
 
 
 def rename_everywhere():
@@ -646,7 +652,7 @@ def rename_everywhere():
         if any(part in (".git", "node_modules") for part in f.parts):
             continue
         s = f.read_text(encoding="utf-8")
-        o = s.replace(OLD_MENU, L(*EX5)).replace(OLD_DESC, NEW_DESC)
+        o = s.replace(OLD_MENU, L(*EX5)).replace(OLD_DESC, NEW_DESC).replace(PREV_DESC, NEW_DESC)
         if o != s:
             f.write_text(o, encoding="utf-8")
             n += 1

@@ -1733,5 +1733,6 @@
 "Stack-based Buffer Overflow : conséquences et atténuations, dont les limites des protections du compilateur.": "Stack-based Buffer Overflow: последствия и меры, включая пределы защит компилятора.",
 "Les options de durcissement de GCC et Clang : canari, FORTIFY_SOURCE, NX, PIE, CET.": "Параметры укрепления GCC и Clang: канарейка, FORTIFY_SOURCE, NX, PIE, CET.",
 "Le kit d'entraînement du site : labo, parcours de crackmes, modèles de règles YARA et Sigma.": "Учебный набор сайта: лаборатория, маршрут по crackme, шаблоны правил YARA и Sigma.",
-"Tape une entrée et regarde-la déborder du tampon jusqu'à l'adresse de retour, puis ce que changent canari, NX et ASLR.": "Введи строку и посмотри, как она переполняет буфер до адреса возврата, а потом — что меняют канарейка, NX и ASLR."
+"Tape une entrée et regarde-la déborder du tampon jusqu'à l'adresse de retour, puis ce que changent canari, NX et ASLR.": "Введи строку и посмотри, как она переполняет буфер до адреса возврата, а потом — что меняют канарейка, NX и ASLR.",
+"17 explications interactives (web, Active Directory, réseau, détection, bas niveau) et write-ups.": "17 интерактивных объяснений (веб, Active Directory, сеть, обнаружение, низкий уровень) и разборы."
 }
