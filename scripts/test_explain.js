@@ -349,6 +349,27 @@ ok("DMARC : message légitime perdu si p=reject sans SPF ni DKIM ; domaine sosie
   assert.strictEqual(X.dmarcRun("x", {}), null);
 });
 
+/* ---------------------------------------------------------------- empoisonnement DNS */
+ok("DNS : port fixe + Kaminsky = quelques dizaines de secondes", () => {
+  const r = X.dnsPoison("fixed", "kaminsky", 100, false);
+  assert.ok(Math.abs(r.p - 100 / 65536) < 1e-12);
+  assert.ok(r.n50 > 400 && r.n50 < 500 && r.sec < 60 && r.level === "bad");
+});
+ok("DNS : port aléatoire = ×64 000, mais une inondation réussit encore en heures", () => {
+  const a = X.dnsPoison("random", "kaminsky", 100, false), b = X.dnsPoison("random", "kaminsky", 10000, false);
+  assert.strictEqual(a.level, "warn");
+  assert.ok(b.sec < 86400 && b.level === "bad");
+});
+ok("DNS : sans l'astuce Kaminsky, attendre le TTL rend l'attaque très lente", () => {
+  assert.ok(X.dnsPoison("fixed", "ttl", 100, false).sec > 365 * 86400);
+});
+ok("DNS : DNSSEC validé rend l'empoisonnement impossible dans toutes les combinaisons", () => {
+  for (const p of ["fixed", "random"]) for (const m of ["kaminsky", "ttl"]) for (const k of [100, 10000]) {
+    const r = X.dnsPoison(p, m, k, true); assert.ok(r.sec === Infinity && r.level === "ok");
+    const s = X.dnsPoison(p, m, k, false); assert.ok(s.p > 0 && s.p <= 1 && isFinite(s.sec));
+  }
+});
+
 /* ---------------------------------------------------------------- SQL (existant) */
 ok("SQL : contournement par commentaire", () => {
   const sql = "SELECT * FROM users WHERE username = 'admin'--' AND password = ''";

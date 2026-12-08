@@ -751,6 +751,60 @@
     render();
   }
 
+  /* ------------------------------------------------------------ calculateur d'empoisonnement de cache DNS
+     RFC 5452 : identifiant de 16 bits ; ~64 000 ports source si aléatoires. Une course par fenêtre d'environ 100 ms
+     (hypothèse : 10 courses/s en mode Kaminsky) ; sinon une course par expiration du cache (TTL d'un jour). */
+  function dnsPoison(port, mode, k, dnssec) {
+    if (dnssec) return { p: 0, n50: Infinity, sec: Infinity, level: "ok" };
+    var space = 65536 * (port === "random" ? 64000 : 1);
+    var p = Math.min(1, k / space);
+    var n50 = p >= 1 ? 1 : Math.ceil(Math.log(0.5) / Math.log(1 - p));
+    var sec = mode === "kaminsky" ? n50 / 10 : n50 * 86400;
+    var year = 31557600;
+    return { p: p, n50: n50, sec: sec, level: sec < 86400 ? "bad" : sec < 10 * year ? "warn" : "ok" };
+  }
+  var DNMSG = {
+    p: { fr: "chance par course : 1 sur {n}", en: "chance per race: 1 in {n}", es: "probabilidad por carrera: 1 entre {n}", pt: "probabilidade por corrida: 1 em {n}", de: "Chance pro Wettlauf: 1 zu {n}", ru: "шанс на одну гонку: 1 из {n}" },
+    n: { fr: "courses pour 50 % de chances : {n}", en: "races for a 50% chance: {n}", es: "carreras para un 50 % de probabilidad: {n}", pt: "corridas para 50 % de probabilidade: {n}", de: "Wettläufe für 50 % Chance: {n}", ru: "гонок для шанса 50 %: {n}" },
+    sig: { fr: "Réponse forgée sans signature valide : le résolveur la rejette (SERVFAIL) et ne la met jamais en cache.", en: "Forged answer without a valid signature: the resolver rejects it (SERVFAIL) and never caches it.", es: "Respuesta falsificada sin firma válida: el resolutor la rechaza (SERVFAIL) y nunca la guarda en caché.", pt: "Resposta forjada sem assinatura válida: o resolvedor rejeita-a (SERVFAIL) e nunca a guarda em cache.", de: "Gefälschte Antwort ohne gültige Signatur: Der Resolver verwirft sie (SERVFAIL) und speichert sie nie im Cache.", ru: "Поддельный ответ без действительной подписи: резолвер отклоняет его (SERVFAIL) и не кеширует." },
+    never: { fr: "impossible sans la clé de la zone", en: "impossible without the zone's key", es: "imposible sin la clave de la zona", pt: "impossível sem a chave da zona", de: "unmöglich ohne den Schlüssel der Zone", ru: "невозможно без ключа зоны" },
+    v: {
+      bad: { fr: "Cache empoisonné en moins d'une journée : tous les clients du résolveur sont envoyés chez l'attaquant.", en: "Cache poisoned in under a day: every client of the resolver is sent to the attacker.", es: "Caché envenenada en menos de un día: todos los clientes del resolutor van al atacante.", pt: "Cache envenenada em menos de um dia: todos os clientes do resolvedor vão parar ao atacante.", de: "Cache in weniger als einem Tag vergiftet: Alle Clients des Resolvers landen beim Angreifer.", ru: "Кеш отравлен меньше чем за сутки: все клиенты резолвера уходят к атакующему." },
+      warn: { fr: "Faisable avec de la patience ou plus de débit : ralentit l'attaque sans l'empêcher.", en: "Feasible with patience or more bandwidth: slows the attack without preventing it.", es: "Factible con paciencia o más ancho de banda: frena el ataque sin impedirlo.", pt: "Viável com paciência ou mais débito: atrasa o ataque sem o impedir.", de: "Mit Geduld oder mehr Bandbreite machbar: bremst den Angriff, ohne ihn zu verhindern.", ru: "Осуществимо при терпении или большей пропускной способности: замедляет атаку, но не предотвращает её." },
+      ok: { fr: "Hors de portée en pratique.", en: "Out of reach in practice.", es: "Fuera de alcance en la práctica.", pt: "Fora de alcance na prática.", de: "Praktisch außer Reichweite.", ru: "На практике недостижимо." }
+    }
+  };
+  function dnscalc(root) {
+    root.classList.add("ex-js");
+    var st = { port: "fixed", mode: "kaminsky", k: "100", dnssec: "off" };
+    var info = root.querySelector(".pwcalc__rate");
+    var time = root.querySelector(".kcalc__time");
+    var bar = root.querySelector(".kcalc__bar span");
+    var verdict = root.querySelector(".kcalc__verdict");
+    function num(n) { return LANGS.map(function (l) { return '<span lang="' + l + '">' + Math.round(n).toLocaleString(LOCALES[l]) + "</span>"; }).join(""); }
+    function sub(msg, n) { return LANGS.map(function (l) { return '<span lang="' + l + '">' + msg[l].replace("{n}", Math.round(n).toLocaleString(LOCALES[l])) + "</span>"; }).join(""); }
+    function render() {
+      var r = dnsPoison(st.port, st.mode, +st.k, st.dnssec === "on");
+      if (r.sec === Infinity) { info.innerHTML = T(DNMSG.sig); time.innerHTML = T(DNMSG.never); bar.style.width = "100%"; }
+      else {
+        info.innerHTML = sub(DNMSG.p, 1 / r.p) + "<br>" + sub(DNMSG.n, r.n50);
+        time.innerHTML = duration(r.sec);
+        bar.style.width = (Math.max(0.03, Math.min(1, (Math.log10(Math.max(r.sec, 1)) + 1) / 14)) * 100).toFixed(1) + "%";
+      }
+      root.setAttribute("data-level", r.level);
+      verdict.innerHTML = T(DNMSG.v[r.level]);
+    }
+    root.addEventListener("click", function (e) {
+      var b = e.target.closest("[data-dport], [data-dmode], [data-dk], [data-dsec]");
+      if (!b || !root.contains(b)) return;
+      var a = ["dport", "dmode", "dk", "dsec"].filter(function (x) { return b.hasAttribute("data-" + x); })[0];
+      root.querySelectorAll("[data-" + a + "]").forEach(function (x) { x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
+      st[{ dport: "port", dmode: "mode", dk: "k", dsec: "dnssec" }[a]] = b.getAttribute("data-" + a);
+      render();
+    });
+    render();
+  }
+
   /* ------------------------------------------------------------ simulateur XSS / CSP */
   var XMSG = {
     escaped: { fr: "Les caractères spéciaux sont transformés en entités (<code>&amp;lt;</code>, <code>&amp;quot;</code>…) : le navigateur affiche ta saisie comme du texte et ne l'interprète jamais comme du HTML.", en: "Special characters are turned into entities (<code>&amp;lt;</code>, <code>&amp;quot;</code>…): the browser shows your input as text and never interprets it as HTML.", es: "Los caracteres especiales se convierten en entidades (<code>&amp;lt;</code>, <code>&amp;quot;</code>…): el navegador muestra tu entrada como texto y nunca la interpreta como HTML.", pt: "Os carateres especiais são transformados em entidades (<code>&amp;lt;</code>, <code>&amp;quot;</code>…): o navegador mostra a tua entrada como texto e nunca a interpreta como HTML.", de: "Sonderzeichen werden zu Entitäten (<code>&amp;lt;</code>, <code>&amp;quot;</code>…): Der Browser zeigt deine Eingabe als Text an und interpretiert sie nie als HTML.", ru: "Специальные символы превращаются в сущности (<code>&amp;lt;</code>, <code>&amp;quot;</code>…): браузер показывает твой ввод как текст и никогда не читает его как HTML." },
@@ -1212,6 +1266,7 @@
   }
 
   function init() {
+    document.querySelectorAll("[data-dnscalc]").forEach(dnscalc);
     document.querySelectorAll("[data-dmarcsim]").forEach(dmarcsim);
     document.querySelectorAll("[data-gtsim]").forEach(gtsim);
     document.querySelectorAll("[data-oauthsim]").forEach(oauthsim);
@@ -1230,5 +1285,5 @@
   else init();
 
   /* tests (Node) : module.exports si disponible */
-  if (typeof module !== "undefined") module.exports = { tokenize: tokenize, evaluate: evaluate, USERS: USERS, scanTags: scanTags, xssAnalyze: xssAnalyze, csrfEval: csrfEval, ssrfRun: ssrfRun, ssrfParse: ssrfParse, toIPv4: toIPv4, jwtVerify: jwtVerify, TOK: TOK, pwCrack: pwCrack, PW_RATE: PW_RATE, ntlmRun: ntlmRun, NMSG: NMSG, oauthRun: oauthRun, OMSG: OMSG, gtRun: gtRun, dmarcRun: dmarcRun };
+  if (typeof module !== "undefined") module.exports = { tokenize: tokenize, evaluate: evaluate, USERS: USERS, scanTags: scanTags, xssAnalyze: xssAnalyze, csrfEval: csrfEval, ssrfRun: ssrfRun, ssrfParse: ssrfParse, toIPv4: toIPv4, jwtVerify: jwtVerify, TOK: TOK, pwCrack: pwCrack, PW_RATE: PW_RATE, ntlmRun: ntlmRun, NMSG: NMSG, oauthRun: oauthRun, OMSG: OMSG, gtRun: gtRun, dmarcRun: dmarcRun, dnsPoison: dnsPoison };
 })();
