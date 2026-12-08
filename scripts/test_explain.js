@@ -304,6 +304,25 @@ ok("OAuth : chaque message existe dans les 6 langues", () => {
   }
 });
 
+/* ---------------------------------------------------------------- Golden ticket / krbtgt */
+ok("Golden ticket : une réinitialisation ne suffit pas (historique de 2 clés)", () => {
+  for (const ev of [false, true]) {
+    assert.strictEqual(X.gtRun("none", ev).res, "valid");
+    assert.strictEqual(X.gtRun("once", ev).res, "prev");
+    assert.deepStrictEqual(X.gtRun("once", ev).accepted, [1, 0]);
+  }
+});
+ok("Golden ticket : sans éviction, l'attaquant reforge après deux réinitialisations", () => {
+  for (const r of ["wait", "now"]) assert.strictEqual(X.gtRun(r, false).res, "reforge");
+});
+ok("Golden ticket : éviction + deux réinitialisations espacées = seule issue propre", () => {
+  const res = [];
+  for (const r of ["none", "once", "wait", "now"]) for (const ev of [false, true]) res.push([r, ev, X.gtRun(r, ev).outcome]);
+  assert.deepStrictEqual(res.filter((x) => x[2] === "ok").map((x) => x[0] + x[1]), ["waittrue"]);
+  assert.strictEqual(X.gtRun("now", true).res, "outage");
+  assert.strictEqual(X.gtRun("x", true), null);
+});
+
 /* ---------------------------------------------------------------- SQL (existant) */
 ok("SQL : contournement par commentaire", () => {
   const sql = "SELECT * FROM users WHERE username = 'admin'--' AND password = ''";

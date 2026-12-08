@@ -583,6 +583,70 @@
     render();
   }
 
+  /* ------------------------------------------------------------ simulateur Golden ticket : remédiation krbtgt
+     Le KDC accepte la clé krbtgt actuelle et la précédente (historique de 2). Le faux ticket est chiffré avec K0. */
+  function gtRun(reset, evict) {
+    var n = { none: 0, once: 1, wait: 2, now: 2 }[reset];
+    if (n === undefined) return null;
+    var cur = n, prev = n - 1, accepted = [cur, prev].filter(function (k) { return k >= 0; });
+    var forgedOk = accepted.indexOf(0) >= 0;
+    var reforged = !forgedOk && !evict;              /* toujours dans la place : nouveau DCSync, nouveau ticket */
+    var broken = reset === "now";                     /* tickets légitimes encore valides chiffrés avec K0 */
+    var outcome = forgedOk || reforged ? "bad" : broken ? "warn" : "ok";
+    var res = forgedOk ? (n === 0 ? "valid" : "prev") : reforged ? "reforge" : broken ? "outage" : "clean";
+    return { outcome: outcome, res: res, accepted: accepted, forgedOk: forgedOk, reforged: reforged, broken: broken };
+  }
+  var GMSG = {
+    keys: { fr: "clés krbtgt acceptées par le KDC : {k}", en: "krbtgt keys accepted by the KDC: {k}", es: "claves krbtgt aceptadas por el KDC: {k}", pt: "chaves krbtgt aceites pelo KDC: {k}", de: "vom KDC akzeptierte krbtgt-Schlüssel: {k}", ru: "ключи krbtgt, принимаемые KDC: {k}" },
+    forged: { fr: "faux ticket chiffré avec K0 (volée par DCSync) : {v}", en: "forged ticket encrypted with K0 (stolen via DCSync): {v}", es: "ticket falso cifrado con K0 (robada por DCSync): {v}", pt: "bilhete falso cifrado com K0 (roubada por DCSync): {v}", de: "gefälschtes Ticket, mit K0 verschlüsselt (per DCSync gestohlen): {v}", ru: "поддельный билет, зашифрованный K0 (украден через DCSync): {v}" },
+    ok: { fr: "accepté", en: "accepted", es: "aceptado", pt: "aceite", de: "akzeptiert", ru: "принят" },
+    ko: { fr: "refusé", en: "refused", es: "rechazado", pt: "recusado", de: "abgelehnt", ru: "отклонён" },
+    again: { fr: "attaquant toujours présent : nouveau DCSync, nouvelle clé volée, nouveau faux ticket", en: "attacker still present: new DCSync, new key stolen, new forged ticket", es: "atacante aún presente: nuevo DCSync, nueva clave robada, nuevo ticket falso", pt: "atacante ainda presente: novo DCSync, nova chave roubada, novo bilhete falso", de: "Angreifer noch drin: neuer DCSync, neuer Schlüssel gestohlen, neues gefälschtes Ticket", ru: "атакующий всё ещё внутри: новый DCSync, новый украденный ключ, новый поддельный билет" },
+    legit: { fr: "tickets légitimes émis avant la 1re réinitialisation (K0) : {v}", en: "legitimate tickets issued before the 1st reset (K0): {v}", es: "tickets legítimos emitidos antes del 1.er restablecimiento (K0): {v}", pt: "bilhetes legítimos emitidos antes da 1.ª reposição (K0): {v}", de: "legitime Tickets vor dem 1. Zurücksetzen (K0): {v}", ru: "законные билеты, выданные до 1-го сброса (K0): {v}" },
+    expired: { fr: "déjà expirés (10 h écoulées)", en: "already expired (10 h elapsed)", es: "ya caducados (10 h transcurridas)", pt: "já expirados (10 h decorridas)", de: "bereits abgelaufen (10 h vergangen)", ru: "уже истекли (прошло 10 ч)" },
+    rejected: { fr: "rejetés avant leur expiration", en: "rejected before they expire", es: "rechazados antes de caducar", pt: "rejeitados antes de expirarem", de: "vor Ablauf abgelehnt", ru: "отклоняются до истечения срока" },
+    still: { fr: "toujours valides", en: "still valid", es: "aún válidos", pt: "ainda válidos", de: "weiterhin gültig", ru: "всё ещё действительны" },
+    res: {
+      valid: { fr: "Le faux ticket fonctionne : il est chiffré avec la clé krbtgt actuelle. L'attaquant garde un accès administrateur à tout le domaine.", en: "The forged ticket works: it is encrypted with the current krbtgt key. The attacker keeps admin access to the whole domain.", es: "El ticket falso funciona: está cifrado con la clave krbtgt actual. El atacante conserva acceso de administrador a todo el dominio.", pt: "O bilhete falso funciona: está cifrado com a chave krbtgt atual. O atacante mantém acesso de administrador a todo o domínio.", de: "Das gefälschte Ticket funktioniert: Es ist mit dem aktuellen krbtgt-Schlüssel verschlüsselt. Der Angreifer behält Adminzugriff auf die ganze Domäne.", ru: "Поддельный билет работает: он зашифрован текущим ключом krbtgt. Атакующий сохраняет права администратора во всём домене." },
+      prev: { fr: "Toujours valide : le KDC accepte encore la clé précédente. Une seule réinitialisation ne suffit pas.", en: "Still valid: the KDC still accepts the previous key. A single reset is not enough.", es: "Aún válido: el KDC sigue aceptando la clave anterior. Un solo restablecimiento no basta.", pt: "Ainda válido: o KDC continua a aceitar a chave anterior. Uma só reposição não basta.", de: "Weiterhin gültig: Der KDC akzeptiert noch den vorherigen Schlüssel. Einmal zurücksetzen genügt nicht.", ru: "Всё ещё действителен: KDC по-прежнему принимает предыдущий ключ. Одного сброса недостаточно." },
+      reforge: { fr: "L'ancien faux ticket est mort, mais l'attaquant a toujours ses accès : il refait un DCSync et forge un nouveau ticket. Il faut l'évincer d'abord.", en: "The old forged ticket is dead, but the attacker still has access: they run DCSync again and forge a new ticket. They must be evicted first.", es: "El viejo ticket falso ha muerto, pero el atacante conserva sus accesos: repite el DCSync y forja un ticket nuevo. Hay que expulsarlo primero.", pt: "O bilhete falso antigo morreu, mas o atacante mantém os acessos: repete o DCSync e forja um bilhete novo. É preciso expulsá-lo primeiro.", de: "Das alte gefälschte Ticket ist tot, aber der Angreifer hat noch Zugriff: Er macht erneut DCSync und fälscht ein neues Ticket. Er muss zuerst verdrängt werden.", ru: "Старый поддельный билет мёртв, но доступ у атакующего остался: он снова делает DCSync и подделывает новый билет. Сначала его нужно вытеснить." },
+      outage: { fr: "Faux ticket invalidé, mais trop vite : des tickets légitimes encore valides sont rejetés (échecs d'authentification, services perturbés). Attendre la durée de vie maximale des tickets, 10 h par défaut, entre les deux.", en: "Forged ticket invalidated, but too fast: still-valid legitimate tickets are rejected (authentication failures, disrupted services). Wait the maximum ticket lifetime, 10 h by default, between the two.", es: "Ticket falso invalidado, pero demasiado rápido: se rechazan tickets legítimos aún válidos (fallos de autenticación, servicios afectados). Hay que esperar la vida máxima de los tickets, 10 h por defecto, entre ambos.", pt: "Bilhete falso invalidado, mas depressa demais: bilhetes legítimos ainda válidos são rejeitados (falhas de autenticação, serviços perturbados). É preciso esperar a duração máxima dos bilhetes, 10 h por omissão, entre as duas.", de: "Gefälschtes Ticket ungültig, aber zu schnell: noch gültige legitime Tickets werden abgelehnt (Anmeldefehler, gestörte Dienste). Zwischen beiden die maximale Ticketlebensdauer abwarten, standardmäßig 10 h.", ru: "Поддельный билет аннулирован, но слишком быстро: отклоняются ещё действующие законные билеты (сбои аутентификации, перебои в сервисах). Между сбросами нужно выждать максимальный срок жизни билетов, по умолчанию 10 ч." },
+      clean: { fr: "Remédiation propre : attaquant évincé, faux ticket refusé, aucun ticket légitime cassé.", en: "Clean remediation: attacker evicted, forged ticket refused, no legitimate ticket broken.", es: "Remediación limpia: atacante expulsado, ticket falso rechazado, ningún ticket legítimo roto.", pt: "Remediação limpa: atacante expulso, bilhete falso recusado, nenhum bilhete legítimo partido.", de: "Saubere Bereinigung: Angreifer verdrängt, gefälschtes Ticket abgelehnt, kein legitimes Ticket beschädigt.", ru: "Чистое устранение: атакующий вытеснен, поддельный билет отклонён, ни один законный билет не сломан." }
+    }
+  };
+  function gtsim(root) {
+    root.classList.add("ex-js");
+    var out = root.querySelector(".sqlsim__query");
+    var resEl = root.querySelector(".sqlsim__result");
+    var st = { reset: "none", evict: "no" };
+    function sub(msg, key, val) {
+      return LANGS.map(function (l) { return '<span lang="' + l + '">' + msg[l].split("{" + key + "}").join(val[l] || val) + "</span>"; }).join("");
+    }
+    function render() {
+      var r = gtRun(st.reset, st.evict === "yes");
+      var keysTxt = r.accepted.map(function (k, i) { return "K" + k + (i === 0 ? " ●" : ""); }).join(", ");
+      var lines = [sub(GMSG.keys, "k", keysTxt)];
+      var fv = r.forgedOk ? GMSG.ok : GMSG.ko;
+      var fl = sub(GMSG.forged, "v", fv);
+      lines.push(r.forgedOk ? '<span class="t-inj">' + fl + "</span>" : '<span class="t-user">' + fl + "</span>");
+      if (r.reforged) lines.push('<span class="t-inj">' + T(GMSG.again) + "</span>");
+      if (st.reset !== "none" && st.reset !== "once") lines.push(sub(GMSG.legit, "v", r.broken ? GMSG.rejected : GMSG.expired));
+      else lines.push(sub(GMSG.legit, "v", GMSG.still));
+      out.innerHTML = lines.join("<br>");
+      resEl.className = "sqlsim__result sqlsim__result--" + r.outcome;
+      resEl.innerHTML = T(GMSG.res[r.res]);
+    }
+    root.addEventListener("click", function (e) {
+      var b = e.target.closest("[data-reset], [data-evict]");
+      if (!b || !root.contains(b)) return;
+      var a = b.hasAttribute("data-reset") ? "reset" : "evict";
+      st[a] = b.getAttribute("data-" + a);
+      root.querySelectorAll("[data-" + a + "]").forEach(function (x) { x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
+      render();
+    });
+    render();
+  }
+
   /* ------------------------------------------------------------ simulateur XSS / CSP */
   var XMSG = {
     escaped: { fr: "Les caractères spéciaux sont transformés en entités (<code>&amp;lt;</code>, <code>&amp;quot;</code>…) : le navigateur affiche ta saisie comme du texte et ne l'interprète jamais comme du HTML.", en: "Special characters are turned into entities (<code>&amp;lt;</code>, <code>&amp;quot;</code>…): the browser shows your input as text and never interprets it as HTML.", es: "Los caracteres especiales se convierten en entidades (<code>&amp;lt;</code>, <code>&amp;quot;</code>…): el navegador muestra tu entrada como texto y nunca la interpreta como HTML.", pt: "Os carateres especiais são transformados em entidades (<code>&amp;lt;</code>, <code>&amp;quot;</code>…): o navegador mostra a tua entrada como texto e nunca a interpreta como HTML.", de: "Sonderzeichen werden zu Entitäten (<code>&amp;lt;</code>, <code>&amp;quot;</code>…): Der Browser zeigt deine Eingabe als Text an und interpretiert sie nie als HTML.", ru: "Специальные символы превращаются в сущности (<code>&amp;lt;</code>, <code>&amp;quot;</code>…): браузер показывает твой ввод как текст и никогда не читает его как HTML." },
@@ -1044,6 +1108,7 @@
   }
 
   function init() {
+    document.querySelectorAll("[data-gtsim]").forEach(gtsim);
     document.querySelectorAll("[data-oauthsim]").forEach(oauthsim);
     document.querySelectorAll("[data-ntlmsim]").forEach(ntlmsim);
     document.querySelectorAll("[data-pwcalc]").forEach(pwcalc);
@@ -1060,5 +1125,5 @@
   else init();
 
   /* tests (Node) : module.exports si disponible */
-  if (typeof module !== "undefined") module.exports = { tokenize: tokenize, evaluate: evaluate, USERS: USERS, scanTags: scanTags, xssAnalyze: xssAnalyze, csrfEval: csrfEval, ssrfRun: ssrfRun, ssrfParse: ssrfParse, toIPv4: toIPv4, jwtVerify: jwtVerify, TOK: TOK, pwCrack: pwCrack, PW_RATE: PW_RATE, ntlmRun: ntlmRun, NMSG: NMSG, oauthRun: oauthRun, OMSG: OMSG };
+  if (typeof module !== "undefined") module.exports = { tokenize: tokenize, evaluate: evaluate, USERS: USERS, scanTags: scanTags, xssAnalyze: xssAnalyze, csrfEval: csrfEval, ssrfRun: ssrfRun, ssrfParse: ssrfParse, toIPv4: toIPv4, jwtVerify: jwtVerify, TOK: TOK, pwCrack: pwCrack, PW_RATE: PW_RATE, ntlmRun: ntlmRun, NMSG: NMSG, oauthRun: oauthRun, OMSG: OMSG, gtRun: gtRun };
 })();
