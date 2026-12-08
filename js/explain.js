@@ -872,6 +872,119 @@
     render();
   }
 
+  /* ------------------------------------------------------------ atelier de règle Sigma
+     Événements fictifs de création de processus (Sysmon 1). cfg : { pwsh, ofn, abbr, fEnc, fAzure } */
+  var SIG_EVENTS = [
+    { img: "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", ofn: "PowerShell.EXE", cmd: "powershell.exe -NoProfile -EncodedCommand JABzAD0ATgBlAHcA…", parent: "C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE", bad: true },
+    { img: "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", ofn: "PowerShell.EXE", cmd: "powershell.exe -w hidden -enc SQBFAFgAIAAoAE4A…", parent: "C:\\Windows\\System32\\cmd.exe", bad: true },
+    { img: "C:\\Program Files\\PowerShell\\7\\pwsh.exe", ofn: "pwsh.dll", cmd: "pwsh.exe -ec JABjAD0AJwBo…", parent: "C:\\Windows\\explorer.exe", bad: true },
+    { img: "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", ofn: "PowerShell.EXE", cmd: "powershell.exe -nop -e JABwAD0AJwBo…", parent: "C:\\Windows\\System32\\mshta.exe", bad: true },
+    { img: "C:\\Users\\Public\\updater.exe", ofn: "PowerShell.EXE", cmd: "C:\\Users\\Public\\updater.exe -enc JABzAD0AJwB…", parent: "C:\\Program Files\\Microsoft Office\\root\\Office16\\EXCEL.EXE", bad: true },
+    { img: "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", ofn: "PowerShell.EXE", cmd: "powershell.exe -NoProfile -File C:\\IT\\inventaire.ps1", parent: "C:\\Windows\\System32\\svchost.exe", bad: false },
+    { img: "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", ofn: "PowerShell.EXE", cmd: "powershell.exe -Command Set-Content journal.txt 'ok' -Encoding UTF8", parent: "C:\\Windows\\System32\\cmd.exe", bad: false },
+    { img: "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", ofn: "PowerShell.EXE", cmd: "powershell.exe -ExecutionPolicy Bypass -EncodedCommand JABlAHIA…", parent: "C:\\Packages\\Plugins\\Microsoft.GuestConfiguration.ConfigurationforWindows\\1.29\\gc_worker.exe", bad: false },
+    { img: "C:\\Windows\\System32\\cmd.exe", ofn: "Cmd.Exe", cmd: "cmd.exe /c echo -enc test", parent: "C:\\Windows\\explorer.exe", bad: false },
+    { img: "C:\\Windows\\System32\\notepad.exe", ofn: "NOTEPAD.EXE", cmd: "notepad.exe C:\\IT\\notes.txt", parent: "C:\\Windows\\explorer.exe", bad: false }
+  ];
+  var SIG_ABBR = [" -e ", " -en ", " -enc ", " -enco", " -ec "];
+  function sigmaRule(cfg) {
+    var imgs = ["\\powershell.exe"].concat(cfg.pwsh ? ["\\pwsh.exe"] : []);
+    return { imgs: imgs, ofn: cfg.ofn ? ["PowerShell.EXE", "pwsh.dll"] : null, cli: cfg.abbr ? SIG_ABBR : [" -EncodedCommand "] };
+  }
+  /* Sémantique Sigma : endswith / contains insensibles à la casse ; liste de valeurs = OU ; éléments de liste de sélection = OU */
+  function sigmaMatch(ev, cfg) {
+    var r = sigmaRule(cfg), lc = function (s) { return String(s).toLowerCase(); };
+    var img = r.imgs.some(function (v) { return lc(ev.img).slice(-v.length) === lc(v); }) ||
+              !!(r.ofn && r.ofn.some(function (v) { return lc(ev.ofn) === lc(v); }));
+    var cmd = " " + ev.cmd + " ";                 /* une valeur en fin de ligne reste trouvable */
+    var cli = r.cli.some(function (v) { return lc(cmd).indexOf(lc(v)) >= 0; });
+    var fEnc = cfg.fEnc && lc(cmd).indexOf(" -encoding ") >= 0;
+    var fAz = cfg.fAzure && lc(ev.parent).indexOf("\\gc_worker.exe") >= 0;
+    return img && cli && !fEnc && !fAz;
+  }
+  function sigmaEval(cfg) {
+    var res = SIG_EVENTS.map(function (ev) {
+      var m = sigmaMatch(ev, cfg);
+      return { m: m, bad: ev.bad, kind: m ? (ev.bad ? "tp" : "fp") : (ev.bad ? "fn" : "tn") };
+    });
+    var c = { tp: 0, fp: 0, fn: 0, tn: 0 };
+    res.forEach(function (x) { c[x.kind]++; });
+    return { events: res, counts: c };
+  }
+  function sigmaYaml(cfg) {
+    var r = sigmaRule(cfg), y = [];
+    y.push("title: PowerShell Launched With an Encoded Command");
+    y.push("status: experimental");
+    y.push("logsource:");
+    y.push("  category: process_creation");
+    y.push("  product: windows");
+    y.push("detection:");
+    if (r.ofn) {
+      y.push("  selection_img:");
+      y.push("    - Image|endswith:");
+      r.imgs.forEach(function (v) { y.push("        - '" + v + "'"); });
+      y.push("    - OriginalFileName:");
+      r.ofn.forEach(function (v) { y.push("        - '" + v + "'"); });
+    } else {
+      y.push("  selection_img:");
+      y.push("    Image|endswith:");
+      r.imgs.forEach(function (v) { y.push("      - '" + v + "'"); });
+    }
+    y.push("  selection_cli:");
+    y.push("    CommandLine|contains:");
+    r.cli.forEach(function (v) { y.push("      - '" + v + "'"); });
+    if (cfg.fEnc) { y.push("  filter_encoding:"); y.push("    CommandLine|contains: ' -Encoding '"); }
+    if (cfg.fAzure) { y.push("  filter_azure:"); y.push("    ParentImage|contains: '\\gc_worker.exe'"); }
+    y.push("  condition: all of selection_*" + (cfg.fEnc || cfg.fAzure ? " and not 1 of filter_*" : ""));
+    y.push("level: medium");
+    y.push("tags:");
+    y.push("  - attack.execution");
+    y.push("  - attack.t1059.001");
+    return y.join("\n");
+  }
+  var SGMSG = {
+    kind: { tp: { fr: "détecté", en: "detected", es: "detectado", pt: "detetado", de: "erkannt", ru: "обнаружено" }, fn: { fr: "manqué", en: "missed", es: "no detectado", pt: "falhado", de: "verpasst", ru: "пропущено" }, fp: { fr: "faux positif", en: "false positive", es: "falso positivo", pt: "falso positivo", de: "Fehlalarm", ru: "ложное срабатывание" }, tn: { fr: "ignoré à raison", en: "rightly ignored", es: "ignorado con razón", pt: "ignorado com razão", de: "zu Recht ignoriert", ru: "верно пропущено" } },
+    mal: { fr: "malveillant", en: "malicious", es: "malicioso", pt: "malicioso", de: "bösartig", ru: "вредоносно" },
+    ben: { fr: "légitime", en: "legitimate", es: "legítimo", pt: "legítimo", de: "legitim", ru: "легитимно" },
+    parent: { fr: "parent", en: "parent", es: "padre", pt: "pai", de: "Eltern", ru: "родитель" },
+    score: { fr: "Détections : {tp}/5 · Manqués : {fn} · Faux positifs : {fp}", en: "Detections: {tp}/5 · Missed: {fn} · False positives: {fp}", es: "Detecciones: {tp}/5 · No detectados: {fn} · Falsos positivos: {fp}", pt: "Deteções: {tp}/5 · Falhados: {fn} · Falsos positivos: {fp}", de: "Erkannt: {tp}/5 · Verpasst: {fn} · Fehlalarme: {fp}", ru: "Обнаружено: {tp}/5 · Пропущено: {fn} · Ложных срабатываний: {fp}" },
+    perfect: { fr: "Règle équilibrée : les cinq lancements malveillants sont vus, aucun bruit pour l'analyste. Reste à l'éprouver sur de vrais journaux.", en: "Balanced rule: all five malicious launches are caught, no noise for the analyst. It still has to be tested on real logs.", es: "Regla equilibrada: se ven los cinco lanzamientos maliciosos, sin ruido para el analista. Falta probarla con registros reales.", pt: "Regra equilibrada: os cinco lançamentos maliciosos são vistos, sem ruído para o analista. Falta testá-la em registos reais.", de: "Ausgewogene Regel: Alle fünf bösartigen Starts werden erkannt, kein Rauschen für den Analysten. Bleibt der Test mit echten Logs.", ru: "Сбалансированное правило: все пять вредоносных запусков замечены, аналитику не мешает шум. Осталось проверить на настоящих журналах." },
+    narrow: { fr: "Règle trop étroite : des variantes passent (abréviations, PowerShell 7, binaire renommé).", en: "Rule too narrow: variants slip through (abbreviations, PowerShell 7, renamed binary).", es: "Regla demasiado estrecha: se cuelan variantes (abreviaturas, PowerShell 7, binario renombrado).", pt: "Regra demasiado estreita: passam variantes (abreviaturas, PowerShell 7, binário renomeado).", de: "Regel zu eng: Varianten rutschen durch (Abkürzungen, PowerShell 7, umbenannte Binärdatei).", ru: "Правило слишком узкое: проскакивают варианты (сокращения, PowerShell 7, переименованный файл)." },
+    noisy: { fr: "Règle bruyante : des usages légitimes déclenchent des alertes. Chaque faux positif coûte du temps d'analyste et use la confiance dans la règle.", en: "Noisy rule: legitimate uses raise alerts. Every false positive costs analyst time and wears down trust in the rule.", es: "Regla ruidosa: usos legítimos generan alertas. Cada falso positivo cuesta tiempo de analista y desgasta la confianza en la regla.", pt: "Regra ruidosa: usos legítimos disparam alertas. Cada falso positivo custa tempo de analista e gasta a confiança na regra.", de: "Laute Regel: Legitime Nutzungen lösen Alarme aus. Jeder Fehlalarm kostet Analystenzeit und schwächt das Vertrauen in die Regel.", ru: "Шумное правило: легитимные действия вызывают тревоги. Каждое ложное срабатывание отнимает время аналитика и подрывает доверие к правилу." },
+    both: { fr: "Règle à la fois trop étroite et bruyante : elle manque des attaques et réveille l'analyste pour rien.", en: "Rule both too narrow and noisy: it misses attacks and wakes the analyst for nothing.", es: "Regla a la vez estrecha y ruidosa: se le escapan ataques y molesta al analista para nada.", pt: "Regra ao mesmo tempo estreita e ruidosa: falha ataques e incomoda o analista por nada.", de: "Regel zugleich zu eng und zu laut: Sie verpasst Angriffe und weckt den Analysten umsonst.", ru: "Правило и узкое, и шумное: пропускает атаки и зря тревожит аналитика." }
+  };
+  function sigmasim(root) {
+    root.classList.add("ex-js");
+    var yaml = root.querySelector(".sqlsim__query");
+    var list = root.querySelector(".sigsim__events");
+    var resEl = root.querySelector(".sqlsim__result");
+    var cfg = {};
+    function render() {
+      yaml.textContent = sigmaYaml(cfg);
+      var r = sigmaEval(cfg);
+      list.innerHTML = r.events.map(function (x, i) {
+        var ev = SIG_EVENTS[i];
+        return '<li class="sigsim__ev sigsim__ev--' + x.kind + '"><span class="sigsim__tag">' + T(SGMSG.kind[x.kind]) + "</span> " +
+          '<span class="sigsim__truth">' + T(ev.bad ? SGMSG.mal : SGMSG.ben) + "</span>" +
+          '<code class="sigsim__cmd">' + esc(ev.cmd) + "</code>" +
+          '<span class="sigsim__parent">' + T(SGMSG.parent) + " : " + esc(ev.parent.split("\\").pop()) + "</span></li>";
+      }).join("");
+      var c = r.counts, key = c.fn === 0 && c.fp === 0 ? "perfect" : c.fn > 0 && c.fp > 0 ? "both" : c.fn > 0 ? "narrow" : "noisy";
+      resEl.className = "sqlsim__result sqlsim__result--" + (key === "perfect" ? "ok" : key === "both" ? "bad" : "warn");
+      var score = LANGS.map(function (l) { return '<span lang="' + l + '">' + SGMSG.score[l].replace("{tp}", c.tp).replace("{fn}", c.fn).replace("{fp}", c.fp) + "</span>"; }).join("");
+      resEl.innerHTML = "<strong>" + score + "</strong><br>" + T(SGMSG[key]);
+    }
+    root.addEventListener("click", function (e) {
+      var b = e.target.closest("[data-sig]");
+      if (!b || !root.contains(b)) return;
+      var k = b.getAttribute("data-sig");
+      cfg[k] = !cfg[k];
+      b.setAttribute("aria-pressed", cfg[k] ? "true" : "false");
+      render();
+    });
+    render();
+  }
+
   /* ------------------------------------------------------------ simulateur XSS / CSP */
   var XMSG = {
     escaped: { fr: "Les caractères spéciaux sont transformés en entités (<code>&amp;lt;</code>, <code>&amp;quot;</code>…) : le navigateur affiche ta saisie comme du texte et ne l'interprète jamais comme du HTML.", en: "Special characters are turned into entities (<code>&amp;lt;</code>, <code>&amp;quot;</code>…): the browser shows your input as text and never interprets it as HTML.", es: "Los caracteres especiales se convierten en entidades (<code>&amp;lt;</code>, <code>&amp;quot;</code>…): el navegador muestra tu entrada como texto y nunca la interpreta como HTML.", pt: "Os carateres especiais são transformados em entidades (<code>&amp;lt;</code>, <code>&amp;quot;</code>…): o navegador mostra a tua entrada como texto e nunca a interpreta como HTML.", de: "Sonderzeichen werden zu Entitäten (<code>&amp;lt;</code>, <code>&amp;quot;</code>…): Der Browser zeigt deine Eingabe als Text an und interpretiert sie nie als HTML.", ru: "Специальные символы превращаются в сущности (<code>&amp;lt;</code>, <code>&amp;quot;</code>…): браузер показывает твой ввод как текст и никогда не читает его как HTML." },
@@ -1333,6 +1446,7 @@
   }
 
   function init() {
+    document.querySelectorAll("[data-sigmasim]").forEach(sigmasim);
     document.querySelectorAll("[data-arpsim]").forEach(arpsim);
     document.querySelectorAll("[data-dnscalc]").forEach(dnscalc);
     document.querySelectorAll("[data-dmarcsim]").forEach(dmarcsim);
@@ -1353,5 +1467,5 @@
   else init();
 
   /* tests (Node) : module.exports si disponible */
-  if (typeof module !== "undefined") module.exports = { tokenize: tokenize, evaluate: evaluate, USERS: USERS, scanTags: scanTags, xssAnalyze: xssAnalyze, csrfEval: csrfEval, ssrfRun: ssrfRun, ssrfParse: ssrfParse, toIPv4: toIPv4, jwtVerify: jwtVerify, TOK: TOK, pwCrack: pwCrack, PW_RATE: PW_RATE, ntlmRun: ntlmRun, NMSG: NMSG, oauthRun: oauthRun, OMSG: OMSG, gtRun: gtRun, dmarcRun: dmarcRun, dnsPoison: dnsPoison, arpRun: arpRun, AMSG: AMSG };
+  if (typeof module !== "undefined") module.exports = { tokenize: tokenize, evaluate: evaluate, USERS: USERS, scanTags: scanTags, xssAnalyze: xssAnalyze, csrfEval: csrfEval, ssrfRun: ssrfRun, ssrfParse: ssrfParse, toIPv4: toIPv4, jwtVerify: jwtVerify, TOK: TOK, pwCrack: pwCrack, PW_RATE: PW_RATE, ntlmRun: ntlmRun, NMSG: NMSG, oauthRun: oauthRun, OMSG: OMSG, gtRun: gtRun, dmarcRun: dmarcRun, dnsPoison: dnsPoison, arpRun: arpRun, AMSG: AMSG, sigmaEval: sigmaEval, sigmaYaml: sigmaYaml };
 })();

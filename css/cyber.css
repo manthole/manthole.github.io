@@ -2190,6 +2190,20 @@
 :root .dmarcsim .ex-seg button:disabled { opacity: 0.55; cursor: not-allowed; }
 :root .arpsim [data-traffic][aria-pressed="true"] { --k: var(--c-sky); }
 :root .arpsim [data-adef][aria-pressed="true"] { --k: var(--c-green); }
+:root .sigsim [data-sig][aria-pressed="true"] { --k: var(--c-green); }
+:root .sigsim__cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; margin: 14px 0 0; }
+@media (max-width: 860px) { :root .sigsim__cols { grid-template-columns: minmax(0, 1fr); } }
+:root .sigsim pre.sqlsim__query { padding: 0; border: 0; background: none; font-size: 0.75rem; line-height: 1.55; }
+:root .sigsim__events { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+:root .sigsim__ev { --e: var(--c-grey); padding: 8px 10px; border: 1px solid var(--border); border-left: 3px solid var(--e); border-radius: 8px; background: var(--surface-2); font-size: 0.78rem; }
+:root .sigsim__ev--tp { --e: var(--c-green); }
+:root .sigsim__ev--fn { --e: var(--c-red); }
+:root .sigsim__ev--fp { --e: var(--c-orange); }
+:root .sigsim__tag { font-family: var(--mono); font-weight: 700; color: var(--e); }
+:root .sigsim__ev--tn .sigsim__tag { color: var(--muted); font-weight: 400; }
+:root .sigsim__truth { font-size: 0.72rem; color: var(--muted); }
+:root .sigsim__cmd { display: block; margin: 4px 0 2px; font-size: 0.74rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+:root .sigsim__parent { font-size: 0.72rem; color: var(--muted); }
 :root .sqlsim__form { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px 14px; margin: 0 0 10px; }
 :root .sqlsim__form label { display: flex; flex-direction: column; gap: 4px; font-family: var(--mono); font-size: 0.75rem; color: var(--muted); }
 :root .sqlsim__form input {

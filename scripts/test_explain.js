@@ -389,6 +389,31 @@ ok("ARP : la détection signale sans bloquer", () => {
   for (const t of TRAF) for (const lg of ["fr", "en", "es", "pt", "de", "ru"]) assert.ok(X.AMSG.res[t][lg]);
 });
 
+/* ---------------------------------------------------------------- règle Sigma */
+const sg = (o) => X.sigmaEval(o).counts;
+ok("Sigma : règle minimale (-EncodedCommand, powershell.exe) = 1 détection, 1 faux positif (Azure)", () => {
+  assert.deepStrictEqual(sg({}), { tp: 1, fp: 1, fn: 4, tn: 4 });
+});
+ok("Sigma : les abréviations attrapent -enc/-e mais déclenchent sur -Encoding", () => {
+  const c = sg({ abbr: true });
+  assert.strictEqual(c.tp, 3);
+  assert.strictEqual(c.fp, 2);
+  assert.strictEqual(sg({ abbr: true, fEnc: true }).fp, 1);
+});
+ok("Sigma : règle complète = 5/5, zéro faux positif ; jamais de détection sur cmd.exe ou notepad", () => {
+  assert.deepStrictEqual(sg({ pwsh: true, ofn: true, abbr: true, fEnc: true, fAzure: true }), { tp: 5, fp: 0, fn: 0, tn: 5 });
+  for (let m = 0; m < 32; m++) {
+    const o = { pwsh: !!(m & 1), ofn: !!(m & 2), abbr: !!(m & 4), fEnc: !!(m & 8), fAzure: !!(m & 16) };
+    const r = X.sigmaEval(o).events;
+    assert.ok(!r[8].m && !r[9].m && !r[5].m, JSON.stringify(o));
+  }
+});
+ok("Sigma : le YAML généré reflète la configuration", () => {
+  const y = X.sigmaYaml({ pwsh: true, abbr: true, fEnc: true });
+  assert.ok(y.includes("\\pwsh.exe") && y.includes("' -enco'") && y.includes("not 1 of filter_*") && !y.includes("OriginalFileName"));
+  assert.ok(X.sigmaYaml({}).includes("condition: all of selection_*\n"));
+});
+
 /* ---------------------------------------------------------------- SQL (existant) */
 ok("SQL : contournement par commentaire", () => {
   const sql = "SELECT * FROM users WHERE username = 'admin'--' AND password = ''";
