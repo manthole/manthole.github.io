@@ -461,7 +461,87 @@
     render();
   }
 
+  /* ------------------------------------------------------------ simulateur CSRF / SameSite */
+  var CMSG = {
+    legit: { fr: "Requête légitime : elle vient de la banque elle-même, le cookie est envoyé et la requête est acceptée.", en: "Legitimate request: it comes from the bank itself, the cookie is sent and the request is accepted.", es: "Petición legítima: viene del propio banco, la cookie se envía y la petición se acepta.", pt: "Pedido legítimo: vem do próprio banco, o cookie é enviado e o pedido é aceite.", de: "Legitime Anfrage: Sie kommt von der Bank selbst, das Cookie wird gesendet und die Anfrage akzeptiert.", ru: "Законный запрос: он идёт с самого банка, cookie отправляется, запрос принимается." },
+    bad: { fr: "CSRF réussie : le navigateur a joint le cookie de session et le serveur ne peut pas savoir que la requête vient d'un autre site. L'action est exécutée.", en: "CSRF succeeded: the browser attached the session cookie and the server cannot know the request comes from another site. The action is carried out.", es: "CSRF lograda: el navegador adjuntó la cookie de sesión y el servidor no puede saber que la petición viene de otro sitio. La acción se ejecuta.", pt: "CSRF bem-sucedida: o navegador anexou o cookie de sessão e o servidor não consegue saber que o pedido vem de outro site. A ação é executada.", de: "CSRF erfolgreich: Der Browser hat das Sitzungscookie angehängt, und der Server kann nicht erkennen, dass die Anfrage von einer anderen Seite kommt. Die Aktion wird ausgeführt.", ru: "CSRF удалась: браузер приложил cookie сессии, а сервер не может понять, что запрос пришёл с другого сайта. Действие выполнено." },
+    samesite: { fr: "Cookie retenu par le navigateur ({ss}) : la requête arrive sans session et la banque la refuse.", en: "Cookie held back by the browser ({ss}): the request arrives without a session and the bank refuses it.", es: "Cookie retenida por el navegador ({ss}): la petición llega sin sesión y el banco la rechaza.", pt: "Cookie retido pelo navegador ({ss}): o pedido chega sem sessão e o banco recusa-o.", de: "Cookie vom Browser zurückgehalten ({ss}): Die Anfrage kommt ohne Sitzung an, und die Bank lehnt sie ab.", ru: "Cookie удержано браузером ({ss}): запрос приходит без сессии, и банк его отклоняет." },
+    method: { fr: "Le cookie part, mais la méthode ne correspond pas à l'action : refusée. Ce n'est pas une protection, une requête adaptée (autre scénario) passerait.", en: "The cookie goes out, but the method does not match the action: refused. This is not a protection, an adapted request (other scenario) would get through.", es: "La cookie sale, pero el método no corresponde a la acción: rechazada. No es una protección, una petición adaptada (otro escenario) pasaría.", pt: "O cookie é enviado, mas o método não corresponde à ação: recusado. Não é uma proteção, um pedido adaptado (outro cenário) passaria.", de: "Das Cookie wird gesendet, aber die Methode passt nicht zur Aktion: abgelehnt. Das ist kein Schutz, eine angepasste Anfrage (anderes Szenario) käme durch.", ru: "Cookie отправляется, но метод не подходит для действия: отказ. Это не защита: подходящий запрос (другой сценарий) бы прошёл." },
+    token: { fr: "Jeton anti-CSRF absent : l'attaquant ne peut ni le lire (même-origine) ni le deviner. La banque refuse, même si le cookie est parti.", en: "Anti-CSRF token missing: the attacker can neither read it (same-origin policy) nor guess it. The bank refuses, even though the cookie went out.", es: "Token anti-CSRF ausente: el atacante no puede leerlo (política de mismo origen) ni adivinarlo. El banco rechaza, aunque la cookie salió.", pt: "Token anti-CSRF ausente: o atacante não o consegue ler (política de mesma origem) nem adivinhar. O banco recusa, mesmo com o cookie enviado.", de: "Anti-CSRF-Token fehlt: Der Angreifer kann es weder lesen (Same-Origin-Policy) noch erraten. Die Bank lehnt ab, obwohl das Cookie mitging.", ru: "CSRF-токена нет: атакующий не может ни прочитать его (политика одного источника), ни угадать. Банк отказывает, хотя cookie ушло." },
+    fetchmeta: { fr: "<code>Sec-Fetch-Site: cross-site</code> : le serveur refuse les requêtes qui modifient l'état venant d'un autre site, même avec le cookie.", en: "<code>Sec-Fetch-Site: cross-site</code>: the server refuses state-changing requests coming from another site, even with the cookie.", es: "<code>Sec-Fetch-Site: cross-site</code>: el servidor rechaza las peticiones que modifican el estado procedentes de otro sitio, incluso con la cookie.", pt: "<code>Sec-Fetch-Site: cross-site</code>: o servidor recusa os pedidos que alteram o estado vindos de outro site, mesmo com o cookie.", de: "<code>Sec-Fetch-Site: cross-site</code>: Der Server lehnt zustandsändernde Anfragen von einer anderen Seite ab, auch mit Cookie.", ru: "<code>Sec-Fetch-Site: cross-site</code>: сервер отклоняет запросы, меняющие состояние, с другого сайта, даже с cookie." },
+    noteLax: { fr: "<code>Lax</code> laisse partir le cookie sur une navigation GET venue d'ailleurs : c'est pourquoi une action sensible ne doit jamais passer par un GET.", en: "<code>Lax</code> lets the cookie go on a GET navigation from elsewhere: this is why a sensitive action must never go through a GET.", es: "<code>Lax</code> deja salir la cookie en una navegación GET de otro sitio: por eso una acción sensible nunca debe pasar por un GET.", pt: "<code>Lax</code> deixa seguir o cookie numa navegação GET vinda de outro lado: é por isso que uma ação sensível nunca deve passar por um GET.", de: "<code>Lax</code> lässt das Cookie bei einer GET-Navigation von anderswo mitgehen: Deshalb darf eine sensible Aktion nie über GET laufen.", ru: "<code>Lax</code> отправляет cookie при GET-переходе с другого сайта: поэтому чувствительное действие никогда не должно идти через GET." },
+    noteNone: { fr: "<code>SameSite=None</code> est le comportement historique : le cookie suit toutes les requêtes, d'où la CSRF. Il exige l'attribut <code>Secure</code>.", en: "<code>SameSite=None</code> is the historical behaviour: the cookie follows every request, hence CSRF. It requires the <code>Secure</code> attribute.", es: "<code>SameSite=None</code> es el comportamiento histórico: la cookie acompaña a todas las peticiones, de ahí el CSRF. Exige el atributo <code>Secure</code>.", pt: "<code>SameSite=None</code> é o comportamento histórico: o cookie acompanha todos os pedidos, daí o CSRF. Exige o atributo <code>Secure</code>.", de: "<code>SameSite=None</code> ist das historische Verhalten: Das Cookie begleitet jede Anfrage, daher CSRF. Es verlangt das Attribut <code>Secure</code>.", ru: "<code>SameSite=None</code> — историческое поведение: cookie сопровождает любые запросы, отсюда CSRF. Требуется атрибут <code>Secure</code>." },
+    hdr: { fr: "cookie défini par la banque", en: "cookie set by the bank", es: "cookie definida por el banco", pt: "cookie definido pelo banco", de: "von der Bank gesetztes Cookie", ru: "cookie, заданное банком" },
+    absent: { fr: "(absent : retenu par le navigateur)", en: "(absent: held back by the browser)", es: "(ausente: retenida por el navegador)", pt: "(ausente: retido pelo navegador)", de: "(fehlt: vom Browser zurückgehalten)", ru: "(нет: удержано браузером)" },
+    noToken: { fr: "(absent : l'attaquant ne le connaît pas)", en: "(absent: the attacker does not know it)", es: "(ausente: el atacante no lo conoce)", pt: "(ausente: o atacante não o conhece)", de: "(fehlt: der Angreifer kennt es nicht)", ru: "(нет: атакующий его не знает)" }
+  };
+
+  /* Règles d'un attribut SameSite explicite. o = { ss: none|lax|strict, sc: link|form|img|same, act: get|post, def: none|token|fetchmeta } */
+  function csrfEval(o) {
+    var same = o.sc === "same";
+    var method = o.sc === "form" ? "POST" : same ? o.act.toUpperCase() : "GET";
+    var cookie = same || o.ss === "none" || (o.ss === "lax" && o.sc === "link");
+    var methodOk = method === o.act.toUpperCase();
+    var by = null;
+    if (!cookie) by = "samesite";
+    else if (!methodOk) by = "method";
+    else if (!same && o.def === "token") by = "token";
+    else if (!same && o.def === "fetchmeta") by = "fetchmeta";
+    return { method: method, cookie: cookie, methodOk: methodOk, by: by, success: !same && by === null, legit: same && by === null };
+  }
+
+  function csrfsim(root) {
+    root.classList.add("ex-js");
+    var out = root.querySelector(".sqlsim__query");
+    var hdr = root.querySelector(".sqlsim__params");
+    var res = root.querySelector(".sqlsim__result");
+    var note = root.querySelector(".sqlsim__note");
+    var st = { ss: "none", sc: "form", act: "post", def: "none" };
+    var attrs = ["ss", "sc", "act", "def"];
+    function sync() {
+      attrs.forEach(function (a) {
+        root.querySelectorAll("[data-" + a + "]").forEach(function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-" + a) === st[a] ? "true" : "false"); });
+      });
+    }
+    function render() {
+      var r = csrfEval(st), same = st.sc === "same";
+      var path = "/transfer" + (r.method === "GET" ? "?to=attacker&amount=500" : "");
+      var lines = [r.method + " " + path + " HTTP/1.1", "Host: bank.example"];
+      if (!same && r.method === "POST") lines.push("Origin: https://evil.example");
+      lines.push("Sec-Fetch-Site: " + (same ? "same-origin" : "cross-site"));
+      var s = lines.map(esc).join("<br>") + "<br>";
+      s += r.cookie ? '<span class="' + (same ? "" : "t-inj") + '">Cookie: session=a1b2…</span>'
+                    : '<span class="t-user">Cookie: ' + T(CMSG.absent) + "</span>";
+      if (st.def === "token") {
+        s += "<br>" + (same ? "X-CSRF-Token: 7f3c…" : '<span class="t-user">X-CSRF-Token: ' + T(CMSG.noToken) + "</span>");
+      }
+      if (r.method === "POST") s += "<br><br>" + esc("to=" + (same ? "alice" : "attacker") + "&amount=" + (same ? "20" : "500"));
+      out.innerHTML = s;
+      hdr.innerHTML = T(CMSG.hdr) + " : <span class=\"t-user\">Set-Cookie: session=a1b2…; Secure; HttpOnly; SameSite=" + st.ss[0].toUpperCase() + st.ss.slice(1) + "</span>";
+      var cls, msg;
+      if (r.legit) { cls = "ok"; msg = T(CMSG.legit); }
+      else if (r.success) { cls = "bad"; msg = T(CMSG.bad); }
+      else if (r.by === "method") { cls = "warn"; msg = T(CMSG.method); }
+      else if (r.by === "samesite") { cls = "ok"; msg = T(CMSG.samesite, { ss: "SameSite=" + st.ss[0].toUpperCase() + st.ss.slice(1) }); }
+      else { cls = "ok"; msg = T(CMSG[r.by]); }
+      res.className = "sqlsim__result sqlsim__result--" + cls;
+      res.innerHTML = msg;
+      note.innerHTML = st.ss === "none" ? T(CMSG.noteNone) : (st.ss === "lax" && st.sc === "link" && st.act === "get") ? T(CMSG.noteLax) : "";
+      note.hidden = !note.innerHTML;
+    }
+    root.addEventListener("click", function (e) {
+      var b = e.target.closest("[data-ss], [data-sc], [data-act], [data-def]");
+      if (!b || !root.contains(b)) return;
+      attrs.forEach(function (a) { if (b.hasAttribute("data-" + a)) st[a] = b.getAttribute("data-" + a); });
+      sync();
+      render();
+    });
+    sync();
+    render();
+  }
+
   function init() {
+    document.querySelectorAll("[data-csrfsim]").forEach(csrfsim);
     document.querySelectorAll("[data-stepper]").forEach(stepper);
     document.querySelectorAll("[data-sqlsim]").forEach(sqlsim);
     document.querySelectorAll("[data-kcalc]").forEach(kcalc);
@@ -472,5 +552,5 @@
   else init();
 
   /* tests (Node) : module.exports si disponible */
-  if (typeof module !== "undefined") module.exports = { tokenize: tokenize, evaluate: evaluate, USERS: USERS, scanTags: scanTags, xssAnalyze: xssAnalyze };
+  if (typeof module !== "undefined") module.exports = { tokenize: tokenize, evaluate: evaluate, USERS: USERS, scanTags: scanTags, xssAnalyze: xssAnalyze, csrfEval: csrfEval };
 })();

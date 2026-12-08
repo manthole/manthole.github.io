@@ -74,6 +74,46 @@ ok("balise jamais refermée : pas de plantage", () => {
   X.xssAnalyze("", [], false);
 });
 
+/* ---------------------------------------------------------------- CSRF / SameSite */
+const cs = (ss, sc, act, def) => X.csrfEval({ ss, sc, act, def: def || "none" });
+
+ok("CSRF : SameSite=None, formulaire POST sur action POST : réussit", () => {
+  const r = cs("none", "form", "post");
+  assert.ok(r.success && r.cookie && r.methodOk && r.by === null);
+});
+ok("CSRF : Lax bloque le POST et l'image d'un autre site", () => {
+  assert.strictEqual(cs("lax", "form", "post").by, "samesite");
+  assert.strictEqual(cs("lax", "img", "get").by, "samesite");
+});
+ok("CSRF : Lax laisse passer un lien GET sur une action GET (erreur de conception)", () => {
+  assert.ok(cs("lax", "link", "get").success);
+});
+ok("CSRF : Lax + lien GET sur une action POST : refusé par la méthode, pas par une protection", () => {
+  const r = cs("lax", "link", "post");
+  assert.strictEqual(r.by, "method");
+  assert.ok(!r.success && r.cookie);
+});
+ok("CSRF : Strict bloque tout ce qui vient d'un autre site, même un lien", () => {
+  for (const sc of ["link", "form", "img"]) for (const act of ["get", "post"]) assert.strictEqual(cs("strict", sc, act).by, "samesite");
+});
+ok("CSRF : jeton et Sec-Fetch-Site bloquent même avec SameSite=None", () => {
+  assert.strictEqual(cs("none", "form", "post", "token").by, "token");
+  assert.strictEqual(cs("none", "form", "post", "fetchmeta").by, "fetchmeta");
+  assert.strictEqual(cs("none", "link", "get", "token").by, "token");
+});
+ok("CSRF : la requête légitime du site passe toujours, quel que soit le réglage", () => {
+  for (const ss of ["none", "lax", "strict"]) for (const act of ["get", "post"]) for (const d of ["none", "token", "fetchmeta"]) {
+    const r = cs(ss, "same", act, d);
+    assert.ok(r.legit && !r.success && r.cookie && r.methodOk, [ss, act, d].join());
+  }
+});
+ok("CSRF : invariant, une attaque réussie exige cookie ET méthode ET aucune défense", () => {
+  for (const ss of ["none", "lax", "strict"]) for (const sc of ["link", "form", "img"]) for (const act of ["get", "post"]) for (const d of ["none", "token", "fetchmeta"]) {
+    const r = cs(ss, sc, act, d);
+    assert.strictEqual(r.success, r.cookie && r.methodOk && d === "none", [ss, sc, act, d].join());
+  }
+});
+
 /* ---------------------------------------------------------------- SQL (existant) */
 ok("SQL : contournement par commentaire", () => {
   const sql = "SELECT * FROM users WHERE username = 'admin'--' AND password = ''";
