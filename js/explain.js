@@ -540,7 +540,160 @@
     render();
   }
 
+  /* ------------------------------------------------------------ simulateur SSRF (validation d'URL) */
+  var DNS = { "cdn.example": "203.0.113.10", "internal.example": "10.0.4.7", "evil.example": "127.0.0.1", "redirect.example": "203.0.113.20", "localhost": "127.0.0.1" };
+  var REDIR = { "redirect.example/go": "http://169.254.169.254/latest/meta-data/" };
+  var ALLOW = ["cdn.example"];
+  var SMSG = {
+    bad: { fr: "SSRF : le serveur a joint {ip}, une ressource interne qu'un visiteur d'Internet ne peut pas atteindre. Si la réponse lui est renvoyée, il la lit.", en: "SSRF: the server reached {ip}, an internal resource that an Internet visitor cannot reach. If the response is returned to them, they can read it.", es: "SSRF: el servidor alcanzó {ip}, un recurso interno que un visitante de Internet no puede alcanzar. Si se le devuelve la respuesta, la lee.", pt: "SSRF: o servidor alcançou {ip}, um recurso interno que um visitante da Internet não consegue alcançar. Se a resposta lhe for devolvida, ele lê-a.", de: "SSRF: Der Server hat {ip} erreicht, eine interne Ressource, die ein Besucher aus dem Internet nicht erreicht. Wird ihm die Antwort zurückgegeben, kann er sie lesen.", ru: "SSRF: сервер достиг {ip} — внутреннего ресурса, недоступного посетителю из Интернета. Если ответ вернётся ему, он его прочитает." },
+    okPublic: { fr: "Requête vers une ressource publique ({ip}) : c'est l'usage prévu de la fonction.", en: "Request to a public resource ({ip}): this is the intended use of the feature.", es: "Petición a un recurso público ({ip}): es el uso previsto de la función.", pt: "Pedido a um recurso público ({ip}): é a utilização prevista da função.", de: "Anfrage an eine öffentliche Ressource ({ip}): Das ist der vorgesehene Zweck der Funktion.", ru: "Запрос к публичному ресурсу ({ip}): это и есть задуманное использование функции." },
+    scheme: { fr: "Bloqué : seuls http et https sont autorisés (la simulation ne couvre que ceux-là).", en: "Blocked: only http and https are allowed (the simulation covers only those).", es: "Bloqueado: solo se permiten http y https (la simulación solo cubre esos).", pt: "Bloqueado: só são permitidos http e https (a simulação só cobre esses).", de: "Blockiert: Nur http und https sind erlaubt (die Simulation deckt nur diese ab).", ru: "Заблокировано: разрешены только http и https (симуляция охватывает только их)." },
+    deny: { fr: "Bloqué par la liste de blocage : le texte de l'hôte correspond à une entrée interdite.", en: "Blocked by the blocklist: the host text matches a forbidden entry.", es: "Bloqueado por la lista de bloqueo: el texto del host coincide con una entrada prohibida.", pt: "Bloqueado pela lista de bloqueio: o texto do host corresponde a uma entrada proibida.", de: "Von der Sperrliste blockiert: Der Host-Text entspricht einem verbotenen Eintrag.", ru: "Заблокировано чёрным списком: текст хоста совпадает с запрещённой записью." },
+    notallowed: { fr: "Bloqué : cet hôte n'est pas dans la liste d'autorisation.", en: "Blocked: this host is not in the allowlist.", es: "Bloqueado: este host no está en la lista de permitidos.", pt: "Bloqueado: este host não está na lista de permissões.", de: "Blockiert: Dieser Host steht nicht in der Allowlist.", ru: "Заблокировано: этого хоста нет в белом списке." },
+    internal: { fr: "Bloqué après résolution : l'adresse obtenue ({ip}) n'est pas publique (boucle locale, réseau privé ou lien local), quelle que soit la façon dont elle est écrite.", en: "Blocked after resolution: the resulting address ({ip}) is not public (loopback, private network or link-local), however it is written.", es: "Bloqueado tras la resolución: la dirección obtenida ({ip}) no es pública (loopback, red privada o enlace local), se escriba como se escriba.", pt: "Bloqueado após a resolução: o endereço obtido ({ip}) não é público (loopback, rede privada ou ligação local), seja como for escrito.", de: "Nach der Auflösung blockiert: Die erhaltene Adresse ({ip}) ist nicht öffentlich (Loopback, privates Netz oder Link-Local), egal wie sie geschrieben wird.", ru: "Заблокировано после разрешения: полученный адрес ({ip}) не публичный (loopback, частная сеть или link-local), как бы он ни был записан." },
+    redirect: { fr: "Bloqué : le serveur répond par une redirection et ce mode refuse de les suivre. Sans cela, la première adresse publique aurait mené vers une cible interne.", en: "Blocked: the server answers with a redirect and this mode refuses to follow them. Otherwise the first, public address would have led to an internal target.", es: "Bloqueado: el servidor responde con una redirección y este modo se niega a seguirlas. De lo contrario, la primera dirección pública habría llevado a un destino interno.", pt: "Bloqueado: o servidor responde com um redirecionamento e este modo recusa segui-los. Caso contrário, o primeiro endereço, público, teria levado a um destino interno.", de: "Blockiert: Der Server antwortet mit einer Weiterleitung, und dieser Modus folgt ihnen nicht. Sonst hätte die erste, öffentliche Adresse zu einem internen Ziel geführt.", ru: "Заблокировано: сервер отвечает редиректом, а этот режим их не выполняет. Иначе первый, публичный адрес привёл бы к внутренней цели." },
+    nx: { fr: "Erreur : ce nom n'existe pas dans le DNS fictif de la simulation.", en: "Error: this name does not exist in the simulation's fictional DNS.", es: "Error: este nombre no existe en el DNS ficticio de la simulación.", pt: "Erro: este nome não existe no DNS fictício da simulação.", de: "Fehler: Dieser Name existiert im fiktiven DNS der Simulation nicht.", ru: "Ошибка: такого имени нет в вымышленном DNS симуляции." },
+    parse: { fr: "Erreur : URL illisible (la simulation attend schéma://hôte[:port]/chemin).", en: "Error: unreadable URL (the simulation expects scheme://host[:port]/path).", es: "Error: URL ilegible (la simulación espera esquema://host[:puerto]/ruta).", pt: "Erro: URL ilegível (a simulação espera esquema://host[:porta]/caminho).", de: "Fehler: URL nicht lesbar (die Simulation erwartet Schema://Host[:Port]/Pfad).", ru: "Ошибка: URL не читается (симуляция ждёт схема://хост[:порт]/путь)." },
+    noteDeny: { fr: "Une liste de blocage compare du texte : la même adresse écrite en entier, en hexadécimal, abrégée, ou un nom de domaine qui pointe vers elle, passe à travers.", en: "A blocklist compares text: the same address written as an integer, in hexadecimal, abbreviated, or a domain name pointing to it, gets through.", es: "Una lista de bloqueo compara texto: la misma dirección escrita como entero, en hexadecimal, abreviada, o un nombre de dominio que apunte a ella, pasa.", pt: "Uma lista de bloqueio compara texto: o mesmo endereço escrito como inteiro, em hexadecimal, abreviado, ou um nome de domínio que aponte para ele, passa.", de: "Eine Sperrliste vergleicht Text: Dieselbe Adresse als Ganzzahl, hexadezimal oder abgekürzt geschrieben, oder ein darauf zeigender Domainname, kommt durch.", ru: "Чёрный список сравнивает текст: тот же адрес, записанный целым числом, в шестнадцатеричном виде, сокращённо или доменным именем, указывающим на него, проходит." },
+    noteNone: { fr: "Sans contrôle, tout ce que le serveur peut joindre peut être demandé, y compris le service de métadonnées du cloud.", en: "With no check, anything the server can reach can be requested, including the cloud metadata service.", es: "Sin control, se puede pedir todo lo que el servidor pueda alcanzar, incluido el servicio de metadatos de la nube.", pt: "Sem controlo, pode pedir-se tudo o que o servidor consiga alcançar, incluindo o serviço de metadados da cloud.", de: "Ohne Prüfung kann alles angefragt werden, was der Server erreicht, auch der Metadatendienst der Cloud.", ru: "Без проверки можно запросить всё, что доступно серверу, включая сервис метаданных облака." },
+    lbl: { host: { fr: "hôte lu", en: "host read", es: "host leído", pt: "host lido", de: "Host gelesen", ru: "хост" }, dns: { fr: "résolution", en: "resolution", es: "resolución", pt: "resolução", de: "Auflösung", ru: "разрешение" }, redir: { fr: "redirection vers", en: "redirect to", es: "redirección a", pt: "redirecionamento para", de: "Weiterleitung zu", ru: "редирект на" }, conn: { fr: "connexion à", en: "connecting to", es: "conexión a", pt: "ligação a", de: "Verbindung zu", ru: "соединение с" }, stop: { fr: "arrêt", en: "stopped", es: "detenido", pt: "parado", de: "gestoppt", ru: "остановлено" } }
+  };
+
+  function ssrfParse(u) {
+    u = String(u).trim().slice(0, 300);
+    var i = u.indexOf("://");
+    if (i < 1 || i > 12) return null;
+    var scheme = u.slice(0, i).toLowerCase();
+    if (!/^[a-z][a-z0-9+.\-]*$/.test(scheme)) return null;
+    var rest = u.slice(i + 3), e = rest.search(/[\/?#]/);
+    var auth = e < 0 ? rest : rest.slice(0, e), path = e < 0 ? "/" : rest.slice(e);
+    var at = auth.lastIndexOf("@");
+    if (at >= 0) auth = auth.slice(at + 1);          /* ce qui précède @ est un identifiant, pas l'hôte */
+    var host = auth, port = "";
+    if (auth.charAt(0) === "[") {
+      var rb = auth.indexOf("]");
+      if (rb < 0) return null;
+      host = auth.slice(0, rb + 1);
+      var after = auth.slice(rb + 1);
+      if (after) { if (!/^:\d{1,5}$/.test(after)) return null; port = after.slice(1); }
+    } else {
+      var c = auth.lastIndexOf(":");
+      if (c >= 0) { host = auth.slice(0, c); port = auth.slice(c + 1); if (!/^\d{1,5}$/.test(port)) return null; }
+    }
+    if (!host) return null;
+    return { scheme: scheme, host: host.toLowerCase(), port: port, path: path };
+  }
+  function numPart(s) {
+    if (/^0x[0-9a-f]+$/i.test(s)) return parseInt(s, 16);
+    if (/^0[0-7]+$/.test(s)) return parseInt(s, 8);
+    if (/^(0|[1-9][0-9]*)$/.test(s)) return parseInt(s, 10);
+    return NaN;
+  }
+  /* lecture « inet_aton » : 1 à 4 parties décimales, octales (0…) ou hexadécimales (0x…) ; la dernière remplit les octets restants */
+  function toIPv4(h) {
+    var p = h.split(".");
+    if (p.length > 4) return null;
+    var nums = p.map(numPart), i;
+    for (i = 0; i < nums.length; i++) if (isNaN(nums[i])) return null;
+    for (i = 0; i < nums.length - 1; i++) if (nums[i] > 255) return null;
+    var last = nums[nums.length - 1];
+    if (last >= Math.pow(256, 5 - nums.length)) return null;
+    var out = nums.slice(0, -1);
+    for (var k = 4 - out.length - 1; k >= 0; k--) out.push(Math.floor(last / Math.pow(256, k)) % 256);
+    return out;
+  }
+  function isInternal(ip) {
+    var a = ip[0], b = ip[1];
+    return a === 127 || a === 10 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) ||
+           (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127);
+  }
+  function ssrfResolve(host) {
+    if (host === "[::1]") return { ip: [127, 0, 0, 1], via: "ip" };
+    var ip = toIPv4(host);
+    if (ip) return { ip: ip, via: "ip" };
+    if (Object.prototype.hasOwnProperty.call(DNS, host)) return { ip: toIPv4(DNS[host]), via: "dns" };
+    return null;
+  }
+  /* mode : none | deny | allow | pub. Renvoie { outcome: fetched|blocked|error, reason, ip, internal, log:[{k,text,cls}] } */
+  function ssrfRun(url, mode) {
+    var log = [], p = ssrfParse(url);
+    function stop(reason, extra) { var r = { outcome: "blocked", reason: reason, ip: null, internal: false, log: log }; for (var k in extra) r[k] = extra[k]; return r; }
+    var sm = /^([a-z][a-z0-9+.\-]*):\/\//i.exec(String(url).trim().slice(0, 24));
+    if (sm && sm[1].toLowerCase() !== "http" && sm[1].toLowerCase() !== "https") return stop("scheme");  /* le schéma d'abord : file:///… n'a même pas d'hôte */
+    if (!p) return { outcome: "error", reason: "parse", ip: null, internal: false, log: log };
+    log.push({ k: "host", text: p.host + (p.port ? ":" + p.port : "") });
+    if (p.scheme !== "http" && p.scheme !== "https") return stop("scheme");
+    if (mode === "deny") {
+      var h = p.host;
+      if (h === "localhost" || h === "127.0.0.1" || h === "169.254.169.254" || h === "0.0.0.0" || h === "[::1]" ||
+          h.indexOf("10.") === 0 || h.indexOf("192.168.") === 0 || h.indexOf("172.16.") === 0) return stop("deny");
+    }
+    if (mode === "allow" && ALLOW.indexOf(p.host) < 0) return stop("notallowed");
+    var hop = 0, cur = p, ip;
+    for (;;) {
+      var r = ssrfResolve(cur.host);
+      if (!r) return { outcome: "error", reason: "nx", ip: null, internal: false, log: log };
+      ip = r.ip;
+      log.push({ k: "dns", text: cur.host + " → " + ip.join("."), internal: isInternal(ip) });
+      if (mode === "pub" && isInternal(ip)) return stop("internal", { ip: ip.join(".") });
+      var key = cur.host + cur.path.split(/[?#]/)[0];
+      if (Object.prototype.hasOwnProperty.call(REDIR, key)) {
+        if (mode === "pub" || mode === "allow") return stop("redirect");
+        var nx = ssrfParse(REDIR[key]);
+        log.push({ k: "redir", text: REDIR[key] });
+        if (!nx || ++hop > 3) return { outcome: "error", reason: "parse", ip: null, internal: false, log: log };
+        cur = nx;
+        continue;
+      }
+      break;
+    }
+    log.push({ k: "conn", text: ip.join("."), internal: isInternal(ip) });
+    return { outcome: "fetched", reason: null, ip: ip.join("."), internal: isInternal(ip), log: log };
+  }
+
+  function ssrfsim(root) {
+    root.classList.add("ex-js");
+    var inp = root.querySelector('[name="sim-ssrf"]');
+    var out = root.querySelector(".sqlsim__query");
+    var res = root.querySelector(".sqlsim__result");
+    var note = root.querySelector(".sqlsim__note");
+    var st = { df: "none" };
+    function render() {
+      var url = inp.value.slice(0, 200), r = ssrfRun(url, st.df);
+      var lines = ['fetch("' + esc(url) + '")'];
+      r.log.forEach(function (l) {
+        lines.push(T(SMSG.lbl[l.k]) + " : " + (l.internal ? '<span class="t-inj">' + esc(l.text) + "</span>" : esc(l.text)));
+      });
+      if (r.outcome === "blocked") lines.push('<span class="t-user">' + T(SMSG.lbl.stop) + "</span>");
+      out.innerHTML = lines.join("<br>");
+      var cls, msg;
+      if (r.outcome === "fetched") {
+        if (r.internal) { cls = "bad"; msg = T(SMSG.bad, { ip: esc(r.ip) }); }
+        else { cls = st.df === "deny" || st.df === "none" ? "warn" : "ok"; msg = T(SMSG.okPublic, { ip: esc(r.ip) }); }
+      } else if (r.outcome === "blocked") { cls = "ok"; msg = T(SMSG[r.reason], { ip: esc(r.ip || "") }); }
+      else { cls = "warn"; msg = T(SMSG[r.reason]); }
+      res.className = "sqlsim__result sqlsim__result--" + cls;
+      res.innerHTML = msg;
+      note.innerHTML = st.df === "deny" && r.outcome === "fetched" && r.internal ? T(SMSG.noteDeny) : st.df === "none" && r.outcome === "fetched" && r.internal ? T(SMSG.noteNone) : "";
+      note.hidden = !note.innerHTML;
+    }
+    root.addEventListener("click", function (e) {
+      var b = e.target.closest("[data-df], [data-example]");
+      if (!b || !root.contains(b)) return;
+      if (b.hasAttribute("data-example")) inp.value = b.getAttribute("data-example");
+      else {
+        st.df = b.getAttribute("data-df");
+        root.querySelectorAll("[data-df]").forEach(function (x) { x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
+      }
+      render();
+    });
+    inp.addEventListener("input", render);
+    root.querySelector(".sqlsim__form").addEventListener("submit", function (e) { e.preventDefault(); });
+    render();
+  }
+
   function init() {
+    document.querySelectorAll("[data-ssrfsim]").forEach(ssrfsim);
     document.querySelectorAll("[data-csrfsim]").forEach(csrfsim);
     document.querySelectorAll("[data-stepper]").forEach(stepper);
     document.querySelectorAll("[data-sqlsim]").forEach(sqlsim);
@@ -552,5 +705,5 @@
   else init();
 
   /* tests (Node) : module.exports si disponible */
-  if (typeof module !== "undefined") module.exports = { tokenize: tokenize, evaluate: evaluate, USERS: USERS, scanTags: scanTags, xssAnalyze: xssAnalyze, csrfEval: csrfEval };
+  if (typeof module !== "undefined") module.exports = { tokenize: tokenize, evaluate: evaluate, USERS: USERS, scanTags: scanTags, xssAnalyze: xssAnalyze, csrfEval: csrfEval, ssrfRun: ssrfRun, ssrfParse: ssrfParse, toIPv4: toIPv4 };
 })();

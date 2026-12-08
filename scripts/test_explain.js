@@ -114,6 +114,70 @@ ok("CSRF : invariant, une attaque réussie exige cookie ET méthode ET aucune d�
   }
 });
 
+/* ---------------------------------------------------------------- SSRF */
+const run2 = (u, m) => X.ssrfRun(u, m);
+const PUBLIC = "https://cdn.example/logo.png";
+const INTERNAL_FORMS = [
+  "http://localhost:8080/admin", "http://127.0.0.1/", "http://127.1/", "http://2130706433/", "http://0x7f000001/", "http://0177.0.0.1/",
+  "http://169.254.169.254/latest/meta-data/", "http://10.0.4.7/", "http://172.31.0.1/", "http://192.168.1.1/", "http://[::1]/",
+  "http://evil.example/", "http://internal.example/", "http://redirect.example/go", "http://0/", "http://100.64.0.1/",
+  "http://user@127.0.0.1/", "http://cdn.example@127.0.0.1/", "http://127.0.0.1:80/", "http://LOCALHOST/",
+];
+
+ok("SSRF : lecture des adresses à la manière d'inet_aton", () => {
+  const eq = (h, a) => assert.deepStrictEqual(X.toIPv4(h), a, h);
+  eq("127.0.0.1", [127, 0, 0, 1]); eq("127.1", [127, 0, 0, 1]); eq("2130706433", [127, 0, 0, 1]);
+  eq("0x7f000001", [127, 0, 0, 1]); eq("0177.0.0.1", [127, 0, 0, 1]); eq("0xa9.0xfe.0xa9.0xfe", [169, 254, 169, 254]);
+  eq("10.1", [10, 0, 0, 1]); eq("0", [0, 0, 0, 0]);
+  for (const bad of ["256.1.1.1", "1.2.3.4.5", "", "a.b.c.d", "1..2", "4294967296", "08.1.1.1", "cdn.example"]) eq(bad, null);
+});
+ok("SSRF : l'analyse d'URL prend l'hôte après @ et lit les ports", () => {
+  assert.strictEqual(X.ssrfParse("http://cdn.example@evil.example/x").host, "evil.example");
+  assert.strictEqual(X.ssrfParse("http://a.example:8080/p").port, "8080");
+  assert.strictEqual(X.ssrfParse("http://[::1]:80/").host, "[::1]");
+  for (const bad of ["", "cdn.example", "http://", "http://a:b/", "http://[::1/", "1://x/"]) assert.strictEqual(X.ssrfParse(bad), null, bad);
+});
+ok("SSRF sans contrôle : tout ce qui est interne est joint", () => {
+  assert.ok(!run2(PUBLIC, "none").internal && run2(PUBLIC, "none").outcome === "fetched");
+  for (const u of INTERNAL_FORMS) assert.ok(run2(u, "none").internal, u);
+});
+ok("SSRF liste de blocage : bloque le texte attendu mais pas les autres écritures", () => {
+  for (const u of ["http://localhost:8080/admin", "http://127.0.0.1/", "http://169.254.169.254/latest/meta-data/", "http://10.0.4.7/", "http://192.168.1.1/", "http://[::1]/", "http://LOCALHOST/"])
+    assert.strictEqual(run2(u, "deny").outcome, "blocked", u);
+  for (const u of ["http://127.1/", "http://2130706433/", "http://0x7f000001/", "http://0177.0.0.1/", "http://evil.example/", "http://internal.example/", "http://redirect.example/go", "http://172.31.0.1/", "http://0/", "http://100.64.0.1/"]) {
+    const r = run2(u, "deny");
+    assert.ok(r.outcome === "fetched" && r.internal, "contournement attendu : " + u);
+  }
+});
+ok("SSRF liste d'autorisation : seul cdn.example passe, y compris face à l'astuce de l'identifiant", () => {
+  assert.strictEqual(run2(PUBLIC, "allow").outcome, "fetched");
+  for (const u of INTERNAL_FORMS) { const r = run2(u, "allow"); assert.ok(r.outcome === "blocked" && !r.internal, u); }
+  assert.strictEqual(run2("http://cdn.example@evil.example/", "allow").reason, "notallowed");
+});
+ok("SSRF adresse publique vérifiée : bloque toutes les formes internes et les redirections", () => {
+  assert.strictEqual(run2(PUBLIC, "pub").outcome, "fetched");
+  for (const u of INTERNAL_FORMS) { const r = run2(u, "pub"); assert.ok(r.outcome === "blocked" && !r.internal, u); }
+  assert.strictEqual(run2("http://redirect.example/go", "pub").reason, "redirect");
+  assert.strictEqual(run2("http://evil.example/", "pub").reason, "internal");
+});
+ok("SSRF : le schéma file:// ou ftp:// est refusé dans tous les modes", () => {
+  for (const m of ["none", "deny", "allow", "pub"]) for (const u of ["file:///etc/passwd", "ftp://cdn.example/x", "gopher://127.0.0.1/"]) assert.strictEqual(run2(u, m).reason, "scheme", m + u);
+});
+ok("SSRF : invariant, aucun résultat « joint » interne en modes allow et pub, sur des entrées aléatoires", () => {
+  let seed = 12345; const rnd = (n) => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) % n;
+  const atoms = ["127", "0", "1", "10", "169", "254", "0x7f", "0177", "2130706433", ".", ".", ".", "@", ":", "[::1]", "localhost", "evil.example", "cdn.example", "redirect.example", "internal.example", "/", "?", "#", "8080"];
+  for (let n = 0; n < 4000; n++) {
+    let s = "http://"; for (let k = rnd(7); k >= 0; k--) s += atoms[rnd(atoms.length)];
+    for (const m of ["allow", "pub"]) { const r = run2(s, m); assert.ok(!(r.outcome === "fetched" && r.internal), m + " " + s); }
+  }
+});
+ok("SSRF : entrées hostiles, temps borné", () => {
+  for (const c of ["http://" + ".".repeat(100000), "http://" + "[".repeat(50000), "http://" + ":".repeat(50000), "http://" + "@".repeat(50000), "http://" + "1.".repeat(40000), "http://" + "0x".repeat(40000)]) {
+    const t0 = Date.now(); for (const m of ["none", "deny", "allow", "pub"]) run2(c, m);
+    assert.ok(Date.now() - t0 < 1500, "trop lent pour " + c.slice(0, 12));
+  }
+});
+
 /* ---------------------------------------------------------------- SQL (existant) */
 ok("SQL : contournement par commentaire", () => {
   const sql = "SELECT * FROM users WHERE username = 'admin'--' AND password = ''";
