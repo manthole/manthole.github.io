@@ -323,6 +323,32 @@ ok("Golden ticket : éviction + deux réinitialisations espacées = seule issue 
   assert.strictEqual(X.gtRun("x", true), null);
 });
 
+/* ---------------------------------------------------------------- SPF / DKIM / DMARC */
+const dm = (m, spf, dkim, policy) => X.dmarcRun(m, { spf, dkim, policy });
+const POLS = ["absent", "none", "quarantine", "reject"];
+ok("DMARC : une usurpation n'est jamais « pass », quelle que soit la configuration", () => {
+  for (const m of ["spoof", "envelope"]) for (const s of [0, 1]) for (const k of [0, 1]) for (const p of POLS) assert.strictEqual(dm(m, !!s, !!k, p).pass, false, m);
+});
+ok("DMARC : le sort d'une usurpation ne dépend que de la politique", () => {
+  const exp = { absent: "inbox", none: "inbox", quarantine: "spam", reject: "reject" };
+  for (const p of POLS) for (const m of ["spoof", "envelope"]) assert.strictEqual(dm(m, true, true, p).disp, exp[p]);
+});
+ok("DMARC : SPF et DKIM passent pour l'enveloppe de l'attaquant, mais sans alignement", () => {
+  const r = dm("envelope", true, true, "reject");
+  assert.ok(r.spf === "pass" && !r.spfAl && r.dkim === "pass" && !r.dkAl);
+});
+ok("DMARC : transfert, SPF échoue, DKIM sauve ; p=reject sans DKIM perd le message", () => {
+  assert.strictEqual(dm("forward", true, false, "reject").spf, "fail");
+  assert.strictEqual(dm("forward", true, false, "reject").outcome, "bad");
+  assert.strictEqual(dm("forward", true, true, "reject").pass, true);
+});
+ok("DMARC : message légitime perdu si p=reject sans SPF ni DKIM ; domaine sosie toujours délivré", () => {
+  assert.strictEqual(dm("legit", false, false, "reject").outcome, "bad");
+  assert.strictEqual(dm("legit", true, false, "reject").outcome, "ok");
+  for (const p of POLS) assert.strictEqual(dm("lookalike", true, true, p).disp, "inbox");
+  assert.strictEqual(X.dmarcRun("x", {}), null);
+});
+
 /* ---------------------------------------------------------------- SQL (existant) */
 ok("SQL : contournement par commentaire", () => {
   const sql = "SELECT * FROM users WHERE username = 'admin'--' AND password = ''";

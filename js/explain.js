@@ -647,6 +647,110 @@
     render();
   }
 
+  /* ------------------------------------------------------------ simulateur SPF / DKIM / DMARC (RFC 9989)
+     msg : legit | spoof | envelope | forward | lookalike ; cfg : { spf, dkim, policy: absent | none | quarantine | reject } */
+  var MAILS = {
+    legit: { from: "banque.example", mailFrom: "banque.example", ip: "own", dkim: "own", attacker: false },
+    spoof: { from: "banque.example", mailFrom: "banque.example", ip: "attacker", dkim: null, attacker: true },
+    envelope: { from: "banque.example", mailFrom: "rebond.attaquant.example", ip: "attacker", dkim: "attaquant.example", attacker: true },
+    forward: { from: "banque.example", mailFrom: "banque.example", ip: "forwarder", dkim: "own", attacker: false },
+    lookalike: { from: "banque-securite.example", mailFrom: "banque-securite.example", ip: "attacker", dkim: "banque-securite.example", attacker: true, own: true }
+  };
+  function orgDomain(d) { var p = d.split("."); return p.slice(-2).join("."); }
+  function dmarcRun(msg, cfg) {
+    var m = MAILS[msg];
+    if (!m) return null;
+    cfg = cfg || {};
+    var spf, spfDom = m.mailFrom, dk = null, dkDom = null;
+    if (m.own) { spf = "pass"; dk = "pass"; dkDom = m.dkim; }
+    else {
+      var spfPublished = orgDomain(spfDom) === "banque.example" ? cfg.spf : true;
+      if (!spfPublished) spf = "none";
+      else if (m.ip === "own" || orgDomain(spfDom) !== "banque.example") spf = "pass";
+      else spf = "fail";
+      if (m.dkim === "own") { if (cfg.dkim) { dk = "pass"; dkDom = "banque.example"; } }
+      else if (m.dkim) { dk = "pass"; dkDom = m.dkim; }
+    }
+    var spfAl = spf === "pass" && orgDomain(spfDom) === orgDomain(m.from);
+    var dkAl = dk === "pass" && orgDomain(dkDom) === orgDomain(m.from);
+    var pass = spfAl || dkAl;
+    var policy = m.own ? "own" : cfg.policy || "absent";
+    var disp = pass ? "inbox" : policy === "quarantine" ? "spam" : policy === "reject" ? "reject" : "inbox";
+    var outcome;
+    if (m.own) outcome = "bad";
+    else if (m.attacker) outcome = disp === "inbox" ? "bad" : disp === "spam" ? "warn" : "ok";
+    else outcome = pass ? "ok" : disp === "inbox" ? "warn" : "bad";
+    return { spf: spf, spfDom: spfDom, spfAl: spfAl, dkim: dk, dkDom: dkDom, dkAl: dkAl, pass: pass, policy: policy, disp: disp, outcome: outcome, from: m.from };
+  }
+  var DMSG = {
+    al: { fr: "aligné sur From", en: "aligned with From", es: "alineado con From", pt: "alinhado com From", de: "an From ausgerichtet", ru: "совпадает с From" },
+    nal: { fr: "non aligné", en: "not aligned", es: "no alineado", pt: "não alinhado", de: "nicht ausgerichtet", ru: "не совпадает" },
+    absentSig: { fr: "aucune signature", en: "no signature", es: "sin firma", pt: "sem assinatura", de: "keine Signatur", ru: "подписи нет" },
+    pol: { absent: { fr: "aucun enregistrement DMARC : le destinataire décide seul", en: "no DMARC record: the receiver decides alone", es: "sin registro DMARC: el receptor decide solo", pt: "sem registo DMARC: o destinatário decide sozinho", de: "kein DMARC-Eintrag: Der Empfänger entscheidet allein", ru: "записи DMARC нет: получатель решает сам" },
+           none: { fr: "p=none : simple observation, rapports envoyés", en: "p=none: observation only, reports sent", es: "p=none: solo observación, informes enviados", pt: "p=none: só observação, relatórios enviados", de: "p=none: nur Beobachtung, Berichte werden gesendet", ru: "p=none: только наблюдение, отчёты отправляются" },
+           quarantine: same6("p=quarantine"), reject: same6("p=reject"),
+           own: { fr: "enregistrement de banque-securite.example, le domaine de l'attaquant", en: "record of banque-securite.example, the attacker's domain", es: "registro de banque-securite.example, el dominio del atacante", pt: "registo de banque-securite.example, o domínio do atacante", de: "Eintrag von banque-securite.example, der Domain des Angreifers", ru: "запись banque-securite.example — домена атакующего" } },
+    disp: { inbox: { fr: "boîte de réception", en: "inbox", es: "bandeja de entrada", pt: "caixa de entrada", de: "Posteingang", ru: "входящие" }, spam: { fr: "courrier indésirable", en: "spam folder", es: "correo no deseado", pt: "correio indesejado", de: "Spam-Ordner", ru: "спам" }, reject: { fr: "rejeté", en: "rejected", es: "rechazado", pt: "rejeitado", de: "abgelehnt", ru: "отклонено" } },
+    lbl: { policy: { fr: "politique", en: "policy", es: "política", pt: "política", de: "Richtlinie", ru: "политика" }, verdict: { fr: "sort du message", en: "message fate", es: "destino del mensaje", pt: "destino da mensagem", de: "Verbleib der Nachricht", ru: "судьба письма" } },
+    res: {
+      legitOk: { fr: "Message légitime authentifié : DMARC passe grâce à au moins un résultat aligné.", en: "Legitimate message authenticated: DMARC passes thanks to at least one aligned result.", es: "Mensaje legítimo autenticado: DMARC pasa gracias al menos a un resultado alineado.", pt: "Mensagem legítima autenticada: o DMARC passa graças a pelo menos um resultado alinhado.", de: "Legitime Nachricht authentifiziert: DMARC besteht dank mindestens eines ausgerichteten Ergebnisses.", ru: "Законное письмо подтверждено: DMARC проходит благодаря хотя бы одному совпадающему результату." },
+      legitWarn: { fr: "Délivré, mais rien ne le distingue d'une usurpation : aucun résultat aligné.", en: "Delivered, but nothing distinguishes it from a spoof: no aligned result.", es: "Entregado, pero nada lo distingue de una suplantación: ningún resultado alineado.", pt: "Entregue, mas nada a distingue de uma usurpação: nenhum resultado alinhado.", de: "Zugestellt, aber nichts unterscheidet es von einer Fälschung: kein ausgerichtetes Ergebnis.", ru: "Доставлено, но ничем не отличается от подделки: ни одного совпадающего результата." },
+      legitBad: { fr: "Un message légitime est perdu ou classé indésirable : la politique est plus stricte que ce que le domaine sait prouver.", en: "A legitimate message is lost or marked as spam: the policy is stricter than what the domain can prove.", es: "Un mensaje legítimo se pierde o va a no deseado: la política es más estricta de lo que el dominio puede demostrar.", pt: "Uma mensagem legítima perde-se ou vai para o indesejado: a política é mais estrita do que aquilo que o domínio consegue provar.", de: "Eine legitime Nachricht geht verloren oder landet im Spam: Die Richtlinie ist strenger als das, was die Domain beweisen kann.", ru: "Законное письмо потеряно или попало в спам: политика строже, чем домен способен подтвердить." },
+      spoofBad: { fr: "L'usurpation arrive en boîte de réception avec <code>From: banque.example</code>.", en: "The spoof lands in the inbox with <code>From: banque.example</code>.", es: "La suplantación llega a la bandeja de entrada con <code>From: banque.example</code>.", pt: "A usurpação chega à caixa de entrada com <code>From: banque.example</code>.", de: "Die Fälschung landet mit <code>From: banque.example</code> im Posteingang.", ru: "Подделка попадает во входящие с <code>From: banque.example</code>." },
+      spoofWarn: { fr: "L'usurpation est classée indésirable : mieux, mais elle reste lisible par la victime.", en: "The spoof is filed as spam: better, but the victim can still read it.", es: "La suplantación va a no deseado: mejor, pero la víctima aún puede leerla.", pt: "A usurpação vai para o indesejado: melhor, mas a vítima ainda a pode ler.", de: "Die Fälschung landet im Spam: besser, aber das Opfer kann sie noch lesen.", ru: "Подделка попала в спам: лучше, но жертва всё ещё может её прочитать." },
+      spoofOk: { fr: "L'usurpation est rejetée par le serveur de réception.", en: "The spoof is rejected by the receiving server.", es: "La suplantación es rechazada por el servidor de recepción.", pt: "A usurpação é rejeitada pelo servidor de receção.", de: "Die Fälschung wird vom empfangenden Server abgelehnt.", ru: "Подделка отклонена принимающим сервером." },
+      look: { fr: "Tout passe : le domaine sosie a ses propres SPF, DKIM et DMARC. La politique de banque.example ne s'applique qu'à banque.example.", en: "Everything passes: the lookalike domain has its own SPF, DKIM and DMARC. banque.example's policy only covers banque.example.", es: "Todo pasa: el dominio parecido tiene sus propios SPF, DKIM y DMARC. La política de banque.example solo cubre banque.example.", pt: "Tudo passa: o domínio sósia tem os seus próprios SPF, DKIM e DMARC. A política de banque.example só cobre banque.example.", de: "Alles besteht: Die Doppelgänger-Domain hat eigenes SPF, DKIM und DMARC. Die Richtlinie von banque.example gilt nur für banque.example.", ru: "Всё проходит: у домена-двойника свои SPF, DKIM и DMARC. Политика banque.example распространяется только на banque.example." }
+    },
+    noteEnv: { fr: "SPF et DKIM passent… pour attaquant.example. Sans alignement sur le domaine affiché dans From, ils ne prouvent rien : c'est ce que DMARC ajoute.", en: "SPF and DKIM pass… for attaquant.example. Without alignment with the domain shown in From, they prove nothing: that is what DMARC adds.", es: "SPF y DKIM pasan… para attaquant.example. Sin alineación con el dominio mostrado en From, no prueban nada: eso es lo que añade DMARC.", pt: "SPF e DKIM passam… para attaquant.example. Sem alinhamento com o domínio mostrado em From, não provam nada: é isso que o DMARC acrescenta.", de: "SPF und DKIM bestehen… für attaquant.example. Ohne Ausrichtung auf die in From angezeigte Domain beweisen sie nichts: Genau das ergänzt DMARC.", ru: "SPF и DKIM проходят… для attaquant.example. Без совпадения с доменом, показанным в From, они ничего не доказывают: это и добавляет DMARC." },
+    noteFwd: { fr: "Un transfert change l'adresse IP d'envoi : SPF échoue. Seule une signature DKIM, qui survit au relais, sauve le message. Avec p=reject, ne jamais compter sur SPF seul.", en: "Forwarding changes the sending IP: SPF fails. Only a DKIM signature, which survives relaying, saves the message. With p=reject, never rely on SPF alone.", es: "Un reenvío cambia la IP de envío: SPF falla. Solo una firma DKIM, que sobrevive al reenvío, salva el mensaje. Con p=reject, no contar nunca solo con SPF.", pt: "Um reencaminhamento muda o IP de envio: o SPF falha. Só uma assinatura DKIM, que sobrevive ao reenvio, salva a mensagem. Com p=reject, nunca contar só com o SPF.", de: "Eine Weiterleitung ändert die Absender-IP: SPF schlägt fehl. Nur eine DKIM-Signatur, die das Weiterleiten übersteht, rettet die Nachricht. Mit p=reject nie allein auf SPF setzen.", ru: "Пересылка меняет IP отправителя: SPF не проходит. Спасает только подпись DKIM, которая переживает пересылку. С p=reject никогда не полагайся на один SPF." },
+    noteLook: { fr: "Contre un domaine sosie, DMARC ne peut rien : surveiller les enregistrements de noms proches, et former les utilisateurs à vérifier l'adresse complète.", en: "Against a lookalike domain, DMARC can do nothing: monitor registrations of similar names, and train users to check the full address.", es: "Contra un dominio parecido, DMARC no puede hacer nada: vigilar los registros de nombres similares y formar a los usuarios para comprobar la dirección completa.", pt: "Contra um domínio sósia, o DMARC nada pode: vigiar os registos de nomes parecidos e formar os utilizadores para verificar o endereço completo.", de: "Gegen eine Doppelgänger-Domain kann DMARC nichts tun: Registrierungen ähnlicher Namen überwachen und Nutzer schulen, die vollständige Adresse zu prüfen.", ru: "Против домена-двойника DMARC бессилен: следи за регистрацией похожих имён и учи пользователей проверять адрес целиком." }
+  };
+  function same6(s) { var o = {}; LANGS.forEach(function (l) { o[l] = s; }); return o; }
+  function dmarcsim(root) {
+    root.classList.add("ex-js");
+    var out = root.querySelector(".sqlsim__query");
+    var resEl = root.querySelector(".sqlsim__result");
+    var note = root.querySelector(".sqlsim__note");
+    var st = { msg: "spoof", cfg: { spf: false, dkim: false, policy: "absent" } };
+    function render() {
+      var r = dmarcRun(st.msg, st.cfg);
+      var mark = function (txt, good) { return good ? '<span class="t-user">' + txt + "</span>" : txt; };
+      var lines = [];
+      lines.push("SPF (MAIL FROM " + esc(r.spfDom) + ") : " + r.spf + " · " + (r.spf === "pass" ? T(r.spfAl ? DMSG.al : DMSG.nal) : "—"));
+      lines.push("DKIM" + (r.dkDom ? " (d=" + esc(r.dkDom) + ")" : "") + " : " + (r.dkim ? r.dkim + " · " + T(r.dkAl ? DMSG.al : DMSG.nal) : T(DMSG.absentSig)));
+      var dm = "DMARC (From: " + esc(r.from) + ") : " + (r.pass ? "pass" : "fail");
+      lines.push(r.pass ? mark(dm, !MAILS[st.msg].attacker) : MAILS[st.msg].attacker ? dm : '<span class="t-inj">' + dm + "</span>");
+      lines.push(T(DMSG.lbl.policy) + " : " + T(DMSG.pol[r.policy]));
+      var fate = T(DMSG.disp[r.disp]);
+      lines.push(T(DMSG.lbl.verdict) + " : " + (MAILS[st.msg].attacker ? (r.disp === "inbox" ? '<span class="t-inj">' + fate + "</span>" : mark(fate, true)) : r.disp === "inbox" ? mark(fate, true) : '<span class="t-inj">' + fate + "</span>"));
+      out.innerHTML = lines.join("<br>");
+      resEl.className = "sqlsim__result sqlsim__result--" + r.outcome;
+      var key = st.msg === "lookalike" ? "look" : MAILS[st.msg].attacker ? (r.outcome === "bad" ? "spoofBad" : r.outcome === "warn" ? "spoofWarn" : "spoofOk") : (r.outcome === "ok" ? "legitOk" : r.outcome === "warn" ? "legitWarn" : "legitBad");
+      resEl.innerHTML = T(DMSG.res[key]);
+      var n = st.msg === "envelope" ? DMSG.noteEnv : st.msg === "forward" && !st.cfg.dkim ? DMSG.noteFwd : st.msg === "lookalike" ? DMSG.noteLook : null;
+      note.innerHTML = n ? T(n) : "";
+      note.hidden = !n;
+      root.querySelectorAll("[data-dcfg]").forEach(function (x) { x.disabled = st.msg === "lookalike"; });
+    }
+    root.addEventListener("click", function (e) {
+      var b = e.target.closest("[data-dmsg], [data-dcfg], [data-dpol]");
+      if (!b || !root.contains(b) || b.disabled) return;
+      if (b.hasAttribute("data-dmsg")) {
+        st.msg = b.getAttribute("data-dmsg");
+        root.querySelectorAll("[data-dmsg]").forEach(function (x) { x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
+      } else if (b.hasAttribute("data-dpol")) {
+        st.cfg.policy = b.getAttribute("data-dpol");
+        root.querySelectorAll("[data-dpol]").forEach(function (x) { x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
+      } else {
+        var k = b.getAttribute("data-dcfg");
+        st.cfg[k] = !st.cfg[k];
+        b.setAttribute("aria-pressed", st.cfg[k] ? "true" : "false");
+      }
+      render();
+    });
+    render();
+  }
+
   /* ------------------------------------------------------------ simulateur XSS / CSP */
   var XMSG = {
     escaped: { fr: "Les caractères spéciaux sont transformés en entités (<code>&amp;lt;</code>, <code>&amp;quot;</code>…) : le navigateur affiche ta saisie comme du texte et ne l'interprète jamais comme du HTML.", en: "Special characters are turned into entities (<code>&amp;lt;</code>, <code>&amp;quot;</code>…): the browser shows your input as text and never interprets it as HTML.", es: "Los caracteres especiales se convierten en entidades (<code>&amp;lt;</code>, <code>&amp;quot;</code>…): el navegador muestra tu entrada como texto y nunca la interpreta como HTML.", pt: "Os carateres especiais são transformados em entidades (<code>&amp;lt;</code>, <code>&amp;quot;</code>…): o navegador mostra a tua entrada como texto e nunca a interpreta como HTML.", de: "Sonderzeichen werden zu Entitäten (<code>&amp;lt;</code>, <code>&amp;quot;</code>…): Der Browser zeigt deine Eingabe als Text an und interpretiert sie nie als HTML.", ru: "Специальные символы превращаются в сущности (<code>&amp;lt;</code>, <code>&amp;quot;</code>…): браузер показывает твой ввод как текст и никогда не читает его как HTML." },
@@ -1108,6 +1212,7 @@
   }
 
   function init() {
+    document.querySelectorAll("[data-dmarcsim]").forEach(dmarcsim);
     document.querySelectorAll("[data-gtsim]").forEach(gtsim);
     document.querySelectorAll("[data-oauthsim]").forEach(oauthsim);
     document.querySelectorAll("[data-ntlmsim]").forEach(ntlmsim);
@@ -1125,5 +1230,5 @@
   else init();
 
   /* tests (Node) : module.exports si disponible */
-  if (typeof module !== "undefined") module.exports = { tokenize: tokenize, evaluate: evaluate, USERS: USERS, scanTags: scanTags, xssAnalyze: xssAnalyze, csrfEval: csrfEval, ssrfRun: ssrfRun, ssrfParse: ssrfParse, toIPv4: toIPv4, jwtVerify: jwtVerify, TOK: TOK, pwCrack: pwCrack, PW_RATE: PW_RATE, ntlmRun: ntlmRun, NMSG: NMSG, oauthRun: oauthRun, OMSG: OMSG, gtRun: gtRun };
+  if (typeof module !== "undefined") module.exports = { tokenize: tokenize, evaluate: evaluate, USERS: USERS, scanTags: scanTags, xssAnalyze: xssAnalyze, csrfEval: csrfEval, ssrfRun: ssrfRun, ssrfParse: ssrfParse, toIPv4: toIPv4, jwtVerify: jwtVerify, TOK: TOK, pwCrack: pwCrack, PW_RATE: PW_RATE, ntlmRun: ntlmRun, NMSG: NMSG, oauthRun: oauthRun, OMSG: OMSG, gtRun: gtRun, dmarcRun: dmarcRun };
 })();

@@ -16,6 +16,7 @@ import ex_pwhash  # noqa: E402
 import ex_ntlm  # noqa: E402
 import ex_oauth  # noqa: E402
 import ex_golden  # noqa: E402
+import ex_dmarc  # noqa: E402
 
 ROOT = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(".")
 SITE = "https://manthole.github.io"
@@ -572,6 +573,7 @@ CARDS = [
     (ex_ntlm.NTLM, *ex_ntlm.CARD),
     (ex_oauth.OAUTH, *ex_oauth.CARD),
     (ex_golden.GOLDEN, *ex_golden.CARD),
+    (ex_dmarc.DMARC, *ex_dmarc.CARD),
 ]
 
 
@@ -607,7 +609,7 @@ def build_hub():
 <h3 class="x-h k-gold">{L("Write-ups et exercices", "Write-ups and exercises", "Write-ups y ejercicios", "Write-ups e exercícios", "Write-ups und Übungen")}</h3>
 <ul class="x-rows k-gold">{"".join(rows)}</ul>"""
     url = f"{SITE}/posts/"
-    s = set_head(s, EX5, "Exercises and interactive explainers on security: the TLS 1.3 handshake, Kerberoasting, SQL injection, XSS and CSP, CSRF and SameSite cookies, SSRF, JWT signature verification, password hashing, pass-the-hash and NTLM relay, OAuth 2.0 and PKCE, DCSync and Golden ticket, plus cryptography write-ups.", url, "Exercises")
+    s = set_head(s, EX5, "Exercises and interactive explainers on security: the TLS 1.3 handshake, Kerberoasting, SQL injection, XSS and CSP, CSRF and SameSite cookies, SSRF, JWT signature verification, password hashing, pass-the-hash and NTLM relay, OAuth 2.0 and PKCE, DCSync and Golden ticket, SPF/DKIM/DMARC, plus cryptography write-ups.", url, "Exercises")
     main_html = (f'<main class="post">\n        <article>\n'
                  f'            <h2 class="post-title"><a href="{url}">{t(EX5)}</a></h2>\n'
                  f'            <div class="post-content">\n{body}\n            </div>\n'
@@ -668,6 +670,7 @@ def main():
     build_page(tpl, ex_ntlm.NTLM, ex_ntlm.block(L, h3, ex_ntlm.NTLM["k"]))
     build_page(tpl, ex_oauth.OAUTH, ex_oauth.block(L, h3, ex_oauth.OAUTH["k"]))
     build_page(tpl, ex_golden.GOLDEN, ex_golden.block(L, h3, ex_golden.GOLDEN["k"]))
+    build_page(tpl, ex_dmarc.DMARC, ex_dmarc.block(L, h3, ex_dmarc.DMARC["k"]))
     build_hub()
     rename_everywhere()
     sitemap()
