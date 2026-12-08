@@ -325,15 +325,152 @@
     render();
   }
 
+  /* ------------------------------------------------------------ simulateur XSS / CSP */
+  var XMSG = {
+    escaped: { fr: "Les caractères spéciaux sont transformés en entités (<code>&amp;lt;</code>, <code>&amp;quot;</code>…) : le navigateur affiche ta saisie comme du texte et ne l'interprète jamais comme du HTML.", en: "Special characters are turned into entities (<code>&amp;lt;</code>, <code>&amp;quot;</code>…): the browser shows your input as text and never interprets it as HTML.", es: "Los caracteres especiales se convierten en entidades (<code>&amp;lt;</code>, <code>&amp;quot;</code>…): el navegador muestra tu entrada como texto y nunca la interpreta como HTML.", pt: "Os carateres especiais são transformados em entidades (<code>&amp;lt;</code>, <code>&amp;quot;</code>…): o navegador mostra a tua entrada como texto e nunca a interpreta como HTML.", de: "Sonderzeichen werden zu Entitäten (<code>&amp;lt;</code>, <code>&amp;quot;</code>…): Der Browser zeigt deine Eingabe als Text an und interpretiert sie nie als HTML.", ru: "Специальные символы превращаются в сущности (<code>&amp;lt;</code>, <code>&amp;quot;</code>…): браузер показывает твой ввод как текст и никогда не читает его как HTML." },
+    clean: { fr: "Cette saisie ne contient rien de dangereux, mais le code n'échappe rien : la faille est bien là, seule la saisie est sage. Essaie un exemple.", en: "This input contains nothing dangerous, but the code escapes nothing: the flaw is there, only the input is well-behaved. Try an example.", es: "Esta entrada no contiene nada peligroso, pero el código no escapa nada: el fallo está ahí, solo la entrada es inofensiva. Prueba un ejemplo.", pt: "Esta entrada não contém nada perigoso, mas o código não escapa nada: a falha está lá, só a entrada é inofensiva. Experimenta um exemplo.", de: "Diese Eingabe enthält nichts Gefährliches, aber der Code escapt nichts: Die Lücke ist da, nur die Eingabe ist harmlos. Probiere ein Beispiel.", ru: "В этом вводе нет ничего опасного, но код ничего не экранирует: уязвимость есть, просто ввод безобиден. Попробуй пример." },
+    markup: { fr: "Du HTML a été injecté : la mise en page peut être détournée (faux formulaire, lien trompeur). Aucun script ne s'exécute ici, mais la porte est ouverte.", en: "HTML was injected: the layout can be hijacked (fake form, misleading link). No script runs here, but the door is open.", es: "Se inyectó HTML: el diseño puede desviarse (formulario falso, enlace engañoso). Aquí no se ejecuta ningún script, pero la puerta está abierta.", pt: "Foi injetado HTML: a apresentação pode ser desviada (formulário falso, ligação enganosa). Aqui não corre nenhum script, mas a porta está aberta.", de: "HTML wurde eingeschleust: Das Layout lässt sich kapern (gefälschtes Formular, irreführender Link). Hier läuft kein Skript, aber die Tür steht offen.", ru: "HTML внедрён: вёрстку можно подменить (поддельная форма, обманчивая ссылка). Скрипт здесь не выполняется, но дверь открыта." },
+    exec: { fr: "XSS : {n} élément(s) exécutable(s). Le navigateur exécute ce code avec les droits du site.", en: "XSS: {n} executable element(s). The browser runs this code with the site's privileges.", es: "XSS: {n} elemento(s) ejecutable(s). El navegador ejecuta este código con los privilegios del sitio.", pt: "XSS: {n} elemento(s) executável(eis). O navegador executa este código com os privilégios do site.", de: "XSS: {n} ausführbare(s) Element(e). Der Browser führt diesen Code mit den Rechten der Website aus.", ru: "XSS: исполняемых элементов — {n}. Браузер выполняет этот код с правами сайта." },
+    blocked: { fr: "La CSP bloque l'exécution ({n} élément(s) refusé(s), erreur dans la console). Mais la faille d'injection existe toujours : la CSP limite les dégâts, elle ne corrige rien.", en: "The CSP blocks execution ({n} element(s) refused, error in the console). But the injection flaw is still there: the CSP limits the damage, it fixes nothing.", es: "La CSP bloquea la ejecución ({n} elemento(s) rechazado(s), error en la consola). Pero el fallo de inyección sigue ahí: la CSP limita los daños, no corrige nada.", pt: "A CSP bloqueia a execução ({n} elemento(s) recusado(s), erro na consola). Mas a falha de injeção continua lá: a CSP limita os danos, não corrige nada.", de: "Die CSP blockiert die Ausführung ({n} Element(e) abgelehnt, Fehler in der Konsole). Die Injektionslücke besteht aber weiter: Die CSP begrenzt den Schaden, sie behebt nichts.", ru: "CSP блокирует выполнение (отклонено элементов: {n}, ошибка в консоли). Но уязвимость внедрения никуда не делась: CSP ограничивает ущерб, а не исправляет её." },
+    noteRaw: { fr: "En rouge : ce que le navigateur interprète comme du balisage ou du code, et non plus comme du texte.", en: "In red: what the browser interprets as markup or code, no longer as text.", es: "En rojo: lo que el navegador interpreta como marcado o código, ya no como texto.", pt: "A vermelho: o que o navegador interpreta como marcação ou código, já não como texto.", de: "Rot: was der Browser als Markup oder Code interpretiert, nicht mehr als Text.", ru: "Красным: то, что браузер читает как разметку или код, а не как текст." },
+    noteEsc: { fr: "En vert : ta saisie, devenue inoffensive. Compare avec le mode « Sans protection ».", en: "In green: your input, now harmless. Compare with “No protection” mode.", es: "En verde: tu entrada, ya inofensiva. Compárala con el modo «Sin protección».", pt: "A verde: a tua entrada, agora inofensiva. Compara com o modo «Sem proteção».", de: "Grün: deine Eingabe, jetzt harmlos. Vergleiche mit dem Modus „Ohne Schutz“.", ru: "Зелёным: твой ввод, теперь безвредный. Сравни с режимом «Без защиты»." },
+    header: { fr: "en-tête envoyé par le serveur", en: "header sent by the server", es: "cabecera enviada por el servidor", pt: "cabeçalho enviado pelo servidor", de: "vom Server gesendeter Header", ru: "заголовок, отправленный сервером" }
+  };
+
+  /* Analyse de balises en temps linéaire : chaque boucle avance d'au moins un caractère (pas de regex à retour arrière). */
+  function scanTags(h) {
+    var out = [], i = 0, n = h.length;
+    while (i < n) {
+      if (h[i] !== "<") { i++; continue; }
+      var m = /^<([A-Za-z][A-Za-z0-9]*)/.exec(h.slice(i, i + 24));
+      if (!m) { i++; continue; }
+      var tag = { name: m[1].toLowerCase(), start: i, end: n, attrs: [] };
+      i += m[0].length;
+      while (i < n && h[i] !== ">") {
+        if (/[\s\/]/.test(h[i])) { i++; continue; }
+        var ns = i;
+        while (i < n && !/[\s=>\/]/.test(h[i])) i++;
+        var an = h.slice(ns, i).toLowerCase(), val = "", j = i;
+        while (j < n && /\s/.test(h[j])) j++;
+        if (h[j] === "=") {
+          j++;
+          while (j < n && /\s/.test(h[j])) j++;
+          if (h[j] === '"' || h[j] === "'") {
+            var e = h.indexOf(h[j], j + 1);
+            if (e < 0) e = n;
+            val = h.slice(j + 1, e);
+            i = Math.min(n, e + 1);
+          } else {
+            var vs = j;
+            while (j < n && !/[\s>]/.test(h[j])) j++;
+            val = h.slice(vs, j);
+            i = j;
+          }
+        }
+        tag.attrs.push({ name: an, value: val, start: ns, end: i });
+      }
+      tag.end = Math.min(n, i + 1);
+      out.push(tag);
+      i++;
+    }
+    return out;
+  }
+
+  /* html : page produite ; mask[k] vrai si le caractère k vient de la saisie ; csp : script-src 'self' sans unsafe-inline */
+  function xssAnalyze(html, mask, csp) {
+    var found = [];
+    function userIn(a, b) { for (var k = a; k < b; k++) if (mask[k]) return true; return false; }
+    scanTags(html).forEach(function (tg) {
+      var own = !!mask[tg.start];
+      if (own && tg.name === "script") {
+        var src = tg.attrs.filter(function (a) { return a.name === "src"; })[0];
+        var same = !!src && /^\/(?!\/)/.test(src.value);
+        found.push({ kind: "script", start: tg.start, end: tg.end, exec: true, blocked: csp && !same });
+      } else if (own) {
+        found.push({ kind: "markup", start: tg.start, end: tg.end, exec: false, blocked: false });
+      }
+      tg.attrs.forEach(function (a) {
+        if (!userIn(a.start, a.end)) return;
+        if (/^on[a-z]+$/.test(a.name)) {
+          found.push({ kind: "handler", start: a.start, end: a.end, exec: true, blocked: csp });
+        } else if (/^(href|src|action|formaction|data)$/.test(a.name) &&
+                   /^javascript:/i.test(a.value.replace(/[\s\u0000-\u001f]/g, ""))) {
+          found.push({ kind: "jsurl", start: a.start, end: a.end, exec: true, blocked: csp });
+        }
+      });
+    });
+    return found;
+  }
+
+  function xsssim(root) {
+    root.classList.add("ex-js");
+    var inp = root.querySelector('[name="sim-xss"]');
+    var out = root.querySelector(".sqlsim__query");
+    var hdr = root.querySelector(".sqlsim__params");
+    var res = root.querySelector(".sqlsim__result");
+    var note = root.querySelector(".sqlsim__note");
+    var st = { mode: "raw", ctx: "text", csp: "off" };
+    function htmlEsc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+    function render() {
+      var raw = inp.value.slice(0, 200);
+      var val = st.mode === "esc" ? htmlEsc(raw) : raw;
+      var tpl = st.ctx === "text" ? ['<p class="comment">', "</p>"] : ['<input name="q" value="', '">'];
+      var html = tpl[0] + val + tpl[1], mask = [];
+      for (var k = 0; k < html.length; k++) mask.push(k >= tpl[0].length && k < tpl[0].length + val.length);
+      var csp = st.csp === "on";
+      var found = xssAnalyze(html, mask, csp);
+      var flag = new Array(html.length);
+      found.forEach(function (f) { for (var q = f.start; q < f.end && q < html.length; q++) flag[q] = true; });
+      var s = "", i = 0;
+      while (i < html.length) {
+        var cls = flag[i] ? "t-inj" : mask[i] ? "t-user" : "", j = i;
+        while (j < html.length && (flag[j] ? "t-inj" : mask[j] ? "t-user" : "") === cls) j++;
+        s += cls ? '<span class="' + cls + '">' + esc(html.slice(i, j)) + "</span>" : esc(html.slice(i, j));
+        i = j;
+      }
+      out.innerHTML = s;
+      hdr.hidden = !csp;
+      hdr.innerHTML = csp ? T(XMSG.header) + " : <span class=\"t-user\">Content-Security-Policy: script-src 'self'</span>" : "";
+      var execs = found.filter(function (f) { return f.exec; });
+      var live = execs.filter(function (f) { return !f.blocked; });
+      var markup = found.filter(function (f) { return f.kind === "markup"; });
+      var cls2, msg;
+      if (st.mode === "esc") { cls2 = "ok"; msg = T(XMSG.escaped); }
+      else if (live.length) { cls2 = "bad"; msg = T(XMSG.exec, { n: live.length }); }
+      else if (execs.length) { cls2 = "warn"; msg = T(XMSG.blocked, { n: execs.length }); }
+      else if (markup.length) { cls2 = "warn"; msg = T(XMSG.markup); }
+      else { cls2 = "warn"; msg = T(XMSG.clean); }
+      res.className = "sqlsim__result sqlsim__result--" + cls2;
+      res.innerHTML = msg;
+      note.innerHTML = st.mode === "esc" ? T(XMSG.noteEsc) : found.length ? T(XMSG.noteRaw) : "";
+      note.hidden = !note.innerHTML;
+    }
+    root.addEventListener("click", function (e) {
+      var b = e.target.closest("[data-mode], [data-ctx], [data-csp], [data-example]");
+      if (!b || !root.contains(b)) return;
+      if (b.hasAttribute("data-example")) { inp.value = b.getAttribute("data-example"); }
+      else {
+        var attr = b.hasAttribute("data-mode") ? "data-mode" : b.hasAttribute("data-ctx") ? "data-ctx" : "data-csp";
+        st[attr.slice(5)] = b.getAttribute(attr);
+        root.querySelectorAll("[" + attr + "]").forEach(function (x) { x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
+      }
+      render();
+    });
+    inp.addEventListener("input", render);
+    root.querySelector(".sqlsim__form").addEventListener("submit", function (e) { e.preventDefault(); });
+    render();
+  }
+
   function init() {
     document.querySelectorAll("[data-stepper]").forEach(stepper);
     document.querySelectorAll("[data-sqlsim]").forEach(sqlsim);
     document.querySelectorAll("[data-kcalc]").forEach(kcalc);
+    document.querySelectorAll("[data-xsssim]").forEach(xsssim);
   }
   if (typeof document === "undefined") { /* Node : tests */ }
   else if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
   else init();
 
   /* tests (Node) : module.exports si disponible */
-  if (typeof module !== "undefined") module.exports = { tokenize: tokenize, evaluate: evaluate, USERS: USERS };
+  if (typeof module !== "undefined") module.exports = { tokenize: tokenize, evaluate: evaluate, USERS: USERS, scanTags: scanTags, xssAnalyze: xssAnalyze };
 })();

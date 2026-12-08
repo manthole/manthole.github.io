@@ -8,14 +8,38 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from i18n_ru import ru  # noqa: E402
+import ex_xss  # noqa: E402
 
 ROOT = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(".")
 SITE = "https://manthole.github.io"
 
 
-def L(fr, en, es, pt, de):
+_RU_ADD = {}  # traductions russes données en 6e élément : fusionnées dans i18n_ru.json par main()
+
+
+def L(fr, en, es, pt, de, ru_text=None):
+    """5 langues + russe : 6e élément facultatif, sinon lu dans scripts/i18n_ru.json (clé = texte français)."""
+    if ru_text is not None:
+        _RU_ADD[fr] = ru_text
+    r = ru_text if ru_text is not None else ru(fr, en)
     return (f'<span lang="fr">{fr}</span><span lang="en">{en}</span><span lang="es">{es}</span>'
-            f'<span lang="pt">{pt}</span><span lang="de">{de}</span><span lang="ru">{ru(fr, en)}</span>')
+            f'<span lang="pt">{pt}</span><span lang="de">{de}</span><span lang="ru">{r}</span>')
+
+
+def sync_ru():
+    """Écrit dans scripts/i18n_ru.json les traductions russes données en 6e élément (dictionnaire unique)."""
+    import json
+    p = Path(__file__).resolve().parent / "i18n_ru.json"
+    d = json.loads(p.read_text(encoding="utf-8"))
+    new = {k: v for k, v in _RU_ADD.items() if k not in d}
+    for k, v in _RU_ADD.items():  # une entrée existante n'est jamais écrasée (elle sert peut-être à une autre page)
+        if k in d and d[k] != v:
+            print(f"[ru] conflit, traduction existante conservée : {k[:70]!r}", file=sys.stderr)
+    if new:
+        d.update(new)
+        body = ",\n".join(f"{json.dumps(k, ensure_ascii=False)}: {json.dumps(v, ensure_ascii=False)}" for k, v in d.items())
+        p.write_text("{\n" + body + "\n}", encoding="utf-8")  # même mise en forme que le fichier existant
+    print(f"i18n_ru.json : {len(new)} traduction(s) ajoutée(s)")
 
 
 def t(x):
@@ -486,10 +510,11 @@ def page_body(p, extra):
 
 
 def set_head(s, title5, desc, url, name_en):
-    fr, en, es, pt, de = title5
+    fr, en, es, pt, de = title5[:5]
+    ru_title = title5[5] if len(title5) > 5 else ru(fr, en)
     tt = lambda x: f"{x} :: Manthole — Blog"
     s = re.sub(r"<title[^>]*>.*?</title>",
-               f'<title data-fr="{tt(fr)}" data-es="{tt(es)}" data-pt="{tt(pt)}" data-de="{tt(de)}" data-ru="{tt(ru(fr, en))}">{tt(en)}</title>',
+               f'<title data-fr="{tt(fr)}" data-es="{tt(es)}" data-pt="{tt(pt)}" data-de="{tt(de)}" data-ru="{tt(ru_title)}">{tt(en)}</title>',
                s, count=1, flags=re.S)
     for attr in ['name="description"', 'itemprop="description"', 'name="twitter:description"', 'property="og:description"']:
         s = re.sub(rf'(<meta {attr} content=")[^"]*(")', lambda m: m.group(1) + desc + m.group(2), s, count=1)
@@ -532,6 +557,7 @@ CARDS = [
                   "Un simulador para ver tu entrada convertirse en código y luego la consulta preparada que lo corrige.",
                   "Um simulador para ver a tua entrada tornar-se código e depois a consulta preparada que corrige tudo.",
                   "Ein Simulator, in dem deine Eingabe zu Code wird – und das Prepared Statement, das es behebt.")),
+    (ex_xss.XSS, *ex_xss.CARD),
 ]
 
 
@@ -567,7 +593,7 @@ def build_hub():
 <h3 class="x-h k-gold">{L("Write-ups et exercices", "Write-ups and exercises", "Write-ups y ejercicios", "Write-ups e exercícios", "Write-ups und Übungen")}</h3>
 <ul class="x-rows k-gold">{"".join(rows)}</ul>"""
     url = f"{SITE}/posts/"
-    s = set_head(s, EX5, "Exercises and interactive explainers: the TLS 1.3 handshake, Kerberoasting, SQL injection and its fix, plus cryptography write-ups.", url, "Exercises")
+    s = set_head(s, EX5, "Exercises and interactive explainers on security: the TLS 1.3 handshake, Kerberoasting, SQL injection, XSS and CSP, plus cryptography write-ups.", url, "Exercises")
     main_html = (f'<main class="post">\n        <article>\n'
                  f'            <h2 class="post-title"><a href="{url}">{t(EX5)}</a></h2>\n'
                  f'            <div class="post-content">\n{body}\n            </div>\n'
@@ -605,7 +631,7 @@ def sitemap():
     p = ROOT / "sitemap.xml"
     s = p.read_text(encoding="utf-8")
     add = ""
-    for slug in ("tls", "kerberoasting", "sql-injection"):
+    for slug in [c[0]["slug"] for c in CARDS]:
         loc = f"{SITE}/explain/{slug}/"
         if loc not in s:
             add += f"  <url>\n    <loc>{loc}</loc>\n  </url>\n"
@@ -620,9 +646,11 @@ def main():
     build_page(tpl, TLS, "")
     build_page(tpl, KERB, kcalc_block(KERB["k"]))
     build_page(tpl, SQLI, sqlsim_block(SQLI["k"]))
+    build_page(tpl, ex_xss.XSS, ex_xss.block(L, h3, ex_xss.XSS["k"]))
     build_hub()
     rename_everywhere()
     sitemap()
+    sync_ru()
 
 
 if __name__ == "__main__":
