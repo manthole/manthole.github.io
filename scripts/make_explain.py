@@ -20,6 +20,7 @@ import ex_dmarc  # noqa: E402
 import ex_dns  # noqa: E402
 import ex_arp  # noqa: E402
 import ex_sigma  # noqa: E402
+import ex_ir  # noqa: E402
 
 ROOT = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(".")
 SITE = "https://manthole.github.io"
@@ -580,6 +581,7 @@ CARDS = [
     (ex_dns.DNS, *ex_dns.CARD),
     (ex_arp.ARP, *ex_arp.CARD),
     (ex_sigma.SIGMA, *ex_sigma.CARD),
+    (ex_ir.IR, *ex_ir.CARD),
 ]
 
 
@@ -615,7 +617,7 @@ def build_hub():
 <h3 class="x-h k-gold">{L("Write-ups et exercices", "Write-ups and exercises", "Write-ups y ejercicios", "Write-ups e exercícios", "Write-ups und Übungen")}</h3>
 <ul class="x-rows k-gold">{"".join(rows)}</ul>"""
     url = f"{SITE}/posts/"
-    s = set_head(s, EX5, "Exercises and interactive explainers on security: the TLS 1.3 handshake, Kerberoasting, SQL injection, XSS and CSP, CSRF and SameSite cookies, SSRF, JWT signature verification, password hashing, pass-the-hash and NTLM relay, OAuth 2.0 and PKCE, DCSync and Golden ticket, SPF/DKIM/DMARC, DNS cache poisoning and DNSSEC, ARP spoofing, writing a Sigma rule, plus cryptography write-ups.", url, "Exercises")
+    s = set_head(s, EX5, "Exercises and interactive explainers on security: the TLS 1.3 handshake, Kerberoasting, SQL injection, XSS and CSP, CSRF and SameSite cookies, SSRF, JWT signature verification, password hashing, pass-the-hash and NTLM relay, OAuth 2.0 and PKCE, DCSync and Golden ticket, SPF/DKIM/DMARC, DNS cache poisoning and DNSSEC, ARP spoofing, writing a Sigma rule, incident response (NIST SP 800-61r3), plus cryptography write-ups.", url, "Exercises")
     main_html = (f'<main class="post">\n        <article>\n'
                  f'            <h2 class="post-title"><a href="{url}">{t(EX5)}</a></h2>\n'
                  f'            <div class="post-content">\n{body}\n            </div>\n'
@@ -680,6 +682,7 @@ def main():
     build_page(tpl, ex_dns.DNS, ex_dns.block(L, h3, ex_dns.DNS["k"]))
     build_page(tpl, ex_arp.ARP, ex_arp.block(L, h3, ex_arp.ARP["k"]))
     build_page(tpl, ex_sigma.SIGMA, ex_sigma.block(L, h3, ex_sigma.SIGMA["k"]))
+    build_page(tpl, ex_ir.IR, ex_ir.block(L, h3, ex_ir.IR["k"]))
     build_hub()
     rename_everywhere()
     sitemap()

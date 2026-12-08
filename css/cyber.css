@@ -2204,6 +2204,20 @@
 :root .sigsim__truth { font-size: 0.72rem; color: var(--muted); }
 :root .sigsim__cmd { display: block; margin: 4px 0 2px; font-size: 0.74rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 :root .sigsim__parent { font-size: 0.72rem; color: var(--muted); }
+:root .irsim__list { margin: 0 0 14px; padding: 0; list-style: none; display: grid; gap: 14px; counter-reset: irq; }
+:root .irsim__q { --e: var(--border); padding: 12px 14px; border: 1px solid var(--border); border-left: 3px solid var(--e); border-radius: 10px; background: var(--surface-2); }
+:root .irsim__q[data-state="ok"] { --e: var(--c-green); }
+:root .irsim__q[data-state="warn"] { --e: var(--c-orange); }
+:root .irsim__q[data-state="bad"] { --e: var(--c-red); }
+:root .irsim__sit { margin: 0 0 10px; font-size: 0.92rem; color: var(--text-strong); }
+:root .irsim__tag { display: inline-block; margin: 0 6px 4px 0; padding: 1px 8px; border: 1px solid var(--border-strong); border-radius: 999px; font-family: var(--mono); font-size: 0.7rem; color: var(--muted); }
+:root .irsim .ex-seg { margin: 0 0 8px; }
+:root .irsim .ex-seg button { text-align: left; }
+:root .irsim [data-grade][aria-pressed="true"] { --k: var(--e); }
+:root .irsim__fb { margin: 0; font-size: 0.85rem; }
+:root .irsim__fb--ok { color: var(--c-green); }
+:root .irsim__fb--warn { color: var(--c-orange); }
+:root .irsim__fb--bad { color: var(--c-red); }
 :root .sqlsim__form { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px 14px; margin: 0 0 10px; }
 :root .sqlsim__form label { display: flex; flex-direction: column; gap: 4px; font-family: var(--mono); font-size: 0.75rem; color: var(--muted); }
 :root .sqlsim__form input {

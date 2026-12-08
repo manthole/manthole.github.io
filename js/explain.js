@@ -985,6 +985,43 @@
     render();
   }
 
+  /* ------------------------------------------------------------ exercice de crise (réponse à incident)
+     Les questions et retours sont dans la page (6 langues) ; data-grade = ok | warn | bad sur chaque option. */
+  function irScore(grades) {
+    var n = grades.length, ok = 0, answered = 0;
+    grades.forEach(function (g) { if (g) answered++; if (g === "ok") ok++; });
+    var level = answered < n ? "pending" : ok === n ? "ok" : ok >= n - 2 ? "warn" : "bad";
+    return { ok: ok, answered: answered, total: n, level: level };
+  }
+  var IMSG = {
+    pending: { fr: "Décisions prises : {a}/{n}. Bonnes décisions : {ok}.", en: "Decisions made: {a}/{n}. Good decisions: {ok}.", es: "Decisiones tomadas: {a}/{n}. Buenas decisiones: {ok}.", pt: "Decisões tomadas: {a}/{n}. Boas decisões: {ok}.", de: "Getroffene Entscheidungen: {a}/{n}. Gute Entscheidungen: {ok}.", ru: "Принято решений: {a}/{n}. Верных: {ok}." },
+    ok: { fr: "{ok}/{n} : incident maîtrisé, preuves conservées, obligations tenues, et l'organisation en sort plus solide.", en: "{ok}/{n}: incident contained, evidence preserved, obligations met, and the organization comes out stronger.", es: "{ok}/{n}: incidente controlado, pruebas conservadas, obligaciones cumplidas y la organización sale reforzada.", pt: "{ok}/{n}: incidente controlado, provas preservadas, obrigações cumpridas e a organização sai mais sólida.", de: "{ok}/{n}: Vorfall eingedämmt, Beweise gesichert, Pflichten erfüllt, und die Organisation geht gestärkt daraus hervor.", ru: "{ok}/{n}: инцидент под контролем, доказательства сохранены, обязательства выполнены, а организация стала устойчивее." },
+    warn: { fr: "{ok}/{n} : l'essentiel est sauvé, mais certaines décisions coûtent du temps, des preuves ou de la confiance. Relis les retours en orange et rouge.", en: "{ok}/{n}: the essentials are saved, but some decisions cost time, evidence or trust. Reread the orange and red feedback.", es: "{ok}/{n}: lo esencial se salva, pero algunas decisiones cuestan tiempo, pruebas o confianza. Relee los comentarios en naranja y rojo.", pt: "{ok}/{n}: o essencial está salvo, mas algumas decisões custam tempo, provas ou confiança. Relê os comentários a laranja e vermelho.", de: "{ok}/{n}: Das Wichtigste ist gerettet, aber einige Entscheidungen kosten Zeit, Beweise oder Vertrauen. Lies die orangen und roten Hinweise noch einmal.", ru: "{ok}/{n}: главное спасено, но некоторые решения стоят времени, доказательств или доверия. Перечитай оранжевые и красные пояснения." },
+    bad: { fr: "{ok}/{n} : l'attaquant garde la main ou revient. Reprends les décisions en rouge : confiner sans détruire, mesurer le périmètre, éradiquer avant de restaurer.", en: "{ok}/{n}: the attacker keeps control or comes back. Revisit the red decisions: contain without destroying, scope, eradicate before restoring.", es: "{ok}/{n}: el atacante conserva el control o vuelve. Revisa las decisiones en rojo: contener sin destruir, medir el alcance, erradicar antes de restaurar.", pt: "{ok}/{n}: o atacante mantém o controlo ou volta. Revê as decisões a vermelho: conter sem destruir, medir o perímetro, erradicar antes de restaurar.", de: "{ok}/{n}: Der Angreifer behält die Kontrolle oder kommt zurück. Überarbeite die roten Entscheidungen: eindämmen ohne zu zerstören, Umfang bestimmen, beseitigen vor dem Wiederherstellen.", ru: "{ok}/{n}: атакующий сохраняет контроль или возвращается. Пересмотри красные решения: сдерживать, не уничтожая, определить масштаб, устранить до восстановления." }
+  };
+  function irsim(root) {
+    root.classList.add("ex-js");
+    var qs = Array.prototype.slice.call(root.querySelectorAll(".irsim__q"));
+    var resEl = root.querySelector(".sqlsim__result");
+    function render() {
+      var grades = qs.map(function (q) { var b = q.querySelector('[data-grade][aria-pressed="true"]'); return b ? b.getAttribute("data-grade") : null; });
+      var r = irScore(grades);
+      var msg = IMSG[r.level === "pending" ? "pending" : r.level];
+      resEl.className = "sqlsim__result sqlsim__result--" + (r.level === "pending" ? "warn" : r.level);
+      resEl.innerHTML = LANGS.map(function (l) { return '<span lang="' + l + '">' + msg[l].replace("{a}", r.answered).replace("{n}", r.total).replace("{n}", r.total).replace("{ok}", r.ok) + "</span>"; }).join("");
+    }
+    root.addEventListener("click", function (e) {
+      var b = e.target.closest("[data-grade]");
+      if (!b || !root.contains(b)) return;
+      var q = b.closest(".irsim__q");
+      q.querySelectorAll("[data-grade]").forEach(function (x) { x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
+      q.querySelectorAll(".irsim__fb").forEach(function (f) { f.hidden = f.getAttribute("data-for") !== b.getAttribute("data-opt"); });
+      q.setAttribute("data-state", b.getAttribute("data-grade"));
+      render();
+    });
+    render();
+  }
+
   /* ------------------------------------------------------------ simulateur XSS / CSP */
   var XMSG = {
     escaped: { fr: "Les caractères spéciaux sont transformés en entités (<code>&amp;lt;</code>, <code>&amp;quot;</code>…) : le navigateur affiche ta saisie comme du texte et ne l'interprète jamais comme du HTML.", en: "Special characters are turned into entities (<code>&amp;lt;</code>, <code>&amp;quot;</code>…): the browser shows your input as text and never interprets it as HTML.", es: "Los caracteres especiales se convierten en entidades (<code>&amp;lt;</code>, <code>&amp;quot;</code>…): el navegador muestra tu entrada como texto y nunca la interpreta como HTML.", pt: "Os carateres especiais são transformados em entidades (<code>&amp;lt;</code>, <code>&amp;quot;</code>…): o navegador mostra a tua entrada como texto e nunca a interpreta como HTML.", de: "Sonderzeichen werden zu Entitäten (<code>&amp;lt;</code>, <code>&amp;quot;</code>…): Der Browser zeigt deine Eingabe als Text an und interpretiert sie nie als HTML.", ru: "Специальные символы превращаются в сущности (<code>&amp;lt;</code>, <code>&amp;quot;</code>…): браузер показывает твой ввод как текст и никогда не читает его как HTML." },
@@ -1446,6 +1483,7 @@
   }
 
   function init() {
+    document.querySelectorAll("[data-irsim]").forEach(irsim);
     document.querySelectorAll("[data-sigmasim]").forEach(sigmasim);
     document.querySelectorAll("[data-arpsim]").forEach(arpsim);
     document.querySelectorAll("[data-dnscalc]").forEach(dnscalc);
@@ -1467,5 +1505,5 @@
   else init();
 
   /* tests (Node) : module.exports si disponible */
-  if (typeof module !== "undefined") module.exports = { tokenize: tokenize, evaluate: evaluate, USERS: USERS, scanTags: scanTags, xssAnalyze: xssAnalyze, csrfEval: csrfEval, ssrfRun: ssrfRun, ssrfParse: ssrfParse, toIPv4: toIPv4, jwtVerify: jwtVerify, TOK: TOK, pwCrack: pwCrack, PW_RATE: PW_RATE, ntlmRun: ntlmRun, NMSG: NMSG, oauthRun: oauthRun, OMSG: OMSG, gtRun: gtRun, dmarcRun: dmarcRun, dnsPoison: dnsPoison, arpRun: arpRun, AMSG: AMSG, sigmaEval: sigmaEval, sigmaYaml: sigmaYaml };
+  if (typeof module !== "undefined") module.exports = { tokenize: tokenize, evaluate: evaluate, USERS: USERS, scanTags: scanTags, xssAnalyze: xssAnalyze, csrfEval: csrfEval, ssrfRun: ssrfRun, ssrfParse: ssrfParse, toIPv4: toIPv4, jwtVerify: jwtVerify, TOK: TOK, pwCrack: pwCrack, PW_RATE: PW_RATE, ntlmRun: ntlmRun, NMSG: NMSG, oauthRun: oauthRun, OMSG: OMSG, gtRun: gtRun, dmarcRun: dmarcRun, dnsPoison: dnsPoison, arpRun: arpRun, AMSG: AMSG, sigmaEval: sigmaEval, sigmaYaml: sigmaYaml, irScore: irScore };
 })();

@@ -414,6 +414,15 @@ ok("Sigma : le YAML généré reflète la configuration", () => {
   assert.ok(X.sigmaYaml({}).includes("condition: all of selection_*\n"));
 });
 
+/* ---------------------------------------------------------------- exercice de crise */
+ok("Réponse à incident : score et niveaux", () => {
+  assert.strictEqual(X.irScore([null, "ok", null, null, null, null]).level, "pending");
+  assert.strictEqual(X.irScore(Array(6).fill("ok")).level, "ok");
+  assert.strictEqual(X.irScore(["ok", "ok", "ok", "ok", "warn", "bad"]).level, "warn");
+  assert.strictEqual(X.irScore(["ok", "ok", "ok", "bad", "warn", "bad"]).level, "bad");
+  assert.strictEqual(X.irScore(["ok", "warn", null]).answered, 2);
+});
+
 /* ---------------------------------------------------------------- SQL (existant) */
 ok("SQL : contournement par commentaire", () => {
   const sql = "SELECT * FROM users WHERE username = 'admin'--' AND password = ''";
