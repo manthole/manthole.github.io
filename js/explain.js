@@ -692,7 +692,101 @@
     render();
   }
 
+  /* ------------------------------------------------------------ simulateur JWT (vérification de signature)
+     Modèle purement logique : aucun jeton réel, aucune cryptographie. La « signature » n'est qu'une étiquette. */
+  var TOK = {
+    legit: { alg: "RS256", role: "user", sig: "issuer", forged: false },
+    none: { alg: "none", role: "admin", sig: "none", forged: true },
+    None: { alg: "None", role: "admin", sig: "none", forged: true },
+    hs: { alg: "HS256", role: "admin", sig: "hmac-public", forged: true },
+    tamper: { alg: "RS256", role: "admin", sig: "stale", forged: true }
+  };
+  var JMSG = {
+    accLegit: { fr: "Accepté : c'est le jeton légitime, signé par l'émetteur. Le serveur te reconnaît comme « user ».", en: "Accepted: this is the legitimate token, signed by the issuer. The server recognises you as \"user\".", es: "Aceptado: es el token legítimo, firmado por el emisor. El servidor te reconoce como «user».", pt: "Aceite: é o token legítimo, assinado pelo emissor. O servidor reconhece-te como «user».", de: "Akzeptiert: Das ist das legitime Token, vom Aussteller signiert. Der Server erkennt dich als „user“.", ru: "Принят: это законный токен, подписанный эмитентом. Сервер признаёт тебя как «user»." },
+    accNone: { fr: "Jeton falsifié accepté : le serveur a suivi alg=none et n'a vérifié aucune signature. N'importe qui peut se déclarer « admin ».", en: "Forged token accepted: the server followed alg=none and verified no signature. Anyone can claim to be \"admin\".", es: "Token falsificado aceptado: el servidor siguió alg=none y no verificó ninguna firma. Cualquiera puede declararse «admin».", pt: "Token falsificado aceite: o servidor seguiu alg=none e não verificou nenhuma assinatura. Qualquer pessoa pode declarar-se «admin».", de: "Gefälschtes Token akzeptiert: Der Server folgte alg=none und prüfte keine Signatur. Jeder kann sich zum „admin“ erklären.", ru: "Поддельный токен принят: сервер последовал alg=none и не проверил подпись. Любой может объявить себя «admin»." },
+    accHs: { fr: "Jeton falsifié accepté : le serveur a pris l'algorithme du jeton (HS256) et a utilisé sa clé publique, connue de tous, comme secret. Le contrôle est cohérent, mais il ne prouve rien.", en: "Forged token accepted: the server took the token's algorithm (HS256) and used its public key, known to everyone, as the secret. The check is consistent but proves nothing.", es: "Token falsificado aceptado: el servidor tomó el algoritmo del token (HS256) y usó su clave pública, conocida por todos, como secreto. La comprobación es coherente, pero no prueba nada.", pt: "Token falsificado aceite: o servidor tomou o algoritmo do token (HS256) e usou a sua chave pública, conhecida de todos, como segredo. A verificação é coerente, mas não prova nada.", de: "Gefälschtes Token akzeptiert: Der Server übernahm den Algorithmus des Tokens (HS256) und nutzte seinen öffentlichen Schlüssel, den jeder kennt, als Geheimnis. Die Prüfung ist stimmig, beweist aber nichts.", ru: "Поддельный токен принят: сервер взял алгоритм из токена (HS256) и использовал свой открытый ключ, известный всем, как секрет. Проверка непротиворечива, но ничего не доказывает." },
+    rejAlg: { fr: "Rejeté : l'algorithme annoncé par le jeton n'est pas celui que le serveur impose (RS256).", en: "Rejected: the algorithm announced by the token is not the one the server enforces (RS256).", es: "Rechazado: el algoritmo anunciado por el token no es el que impone el servidor (RS256).", pt: "Rejeitado: o algoritmo anunciado pelo token não é o que o servidor impõe (RS256).", de: "Abgelehnt: Der vom Token angegebene Algorithmus ist nicht der, den der Server vorschreibt (RS256).", ru: "Отклонён: алгоритм, указанный в токене, не тот, который требует сервер (RS256)." },
+    rejUnknown: { fr: "Rejeté : algorithme non pris en charge par le serveur.", en: "Rejected: algorithm not supported by the server.", es: "Rechazado: algoritmo no admitido por el servidor.", pt: "Rejeitado: algoritmo não suportado pelo servidor.", de: "Abgelehnt: Algorithmus wird vom Server nicht unterstützt.", ru: "Отклонён: алгоритм не поддерживается сервером." },
+    rejNone: { fr: "Rejeté : la valeur exacte « none » est interdite.", en: "Rejected: the exact value \"none\" is forbidden.", es: "Rechazado: el valor exacto «none» está prohibido.", pt: "Rejeitado: o valor exato «none» é proibido.", de: "Abgelehnt: Der exakte Wert „none“ ist verboten.", ru: "Отклонён: точное значение «none» запрещено." },
+    rejSig: { fr: "Rejeté : la signature ne correspond pas au contenu avec la clé attendue.", en: "Rejected: the signature does not match the content with the expected key.", es: "Rechazado: la firma no coincide con el contenido con la clave esperada.", pt: "Rejeitado: a assinatura não corresponde ao conteúdo com a chave esperada.", de: "Abgelehnt: Die Signatur passt mit dem erwarteten Schlüssel nicht zum Inhalt.", ru: "Отклонён: подпись не соответствует содержимому при ожидаемом ключе." },
+    noteBlock: { fr: "Interdire quelques valeurs ne suffit pas : une écriture voisine (« None ») ou un autre algorithme (HS256) passe. Il faut une liste d'algorithmes autorisés, fixée par le serveur.", en: "Forbidding a few values is not enough: a nearby spelling (\"None\") or another algorithm (HS256) gets through. The server must set a list of allowed algorithms.", es: "Prohibir unos pocos valores no basta: una escritura cercana («None») u otro algoritmo (HS256) pasa. Hace falta una lista de algoritmos permitidos, fijada por el servidor.", pt: "Proibir alguns valores não basta: uma escrita próxima («None») ou outro algoritmo (HS256) passa. É preciso uma lista de algoritmos permitidos, fixada pelo servidor.", de: "Einige Werte zu verbieten genügt nicht: Eine ähnliche Schreibweise („None“) oder ein anderer Algorithmus (HS256) kommt durch. Nötig ist eine vom Server festgelegte Liste erlaubter Algorithmen.", ru: "Запретить несколько значений недостаточно: близкое написание («None») или другой алгоритм (HS256) проходят. Нужен список разрешённых алгоритмов, заданный сервером." },
+    noteNaive: { fr: "Ici le jeton choisit lui-même comment on le vérifie : le champ alg vient du client, il ne doit jamais décider.", en: "Here the token chooses how it is verified: the alg field comes from the client and must never decide.", es: "Aquí el token elige cómo se verifica: el campo alg viene del cliente y nunca debe decidir.", pt: "Aqui o token escolhe como é verificado: o campo alg vem do cliente e nunca deve decidir.", de: "Hier bestimmt das Token selbst, wie es geprüft wird: Das Feld alg stammt vom Client und darf nie entscheiden.", ru: "Здесь токен сам выбирает способ проверки: поле alg приходит от клиента и никогда не должно решать." },
+    lbl: { header: { fr: "en-tête (alg)", en: "header (alg)", es: "cabecera (alg)", pt: "cabeçalho (alg)", de: "Header (alg)", ru: "заголовок (alg)" }, role: { fr: "contenu (role)", en: "payload (role)", es: "contenido (role)", pt: "conteúdo (role)", de: "Payload (role)", ru: "содержимое (role)" }, sig: { fr: "signature", en: "signature", es: "firma", pt: "assinatura", de: "Signatur", ru: "подпись" },
+      expect: { fr: "algorithme imposé", en: "enforced algorithm", es: "algoritmo impuesto", pt: "algoritmo imposto", de: "vorgeschriebener Algorithmus", ru: "требуемый алгоритм" }, key: { fr: "clé utilisée", en: "key used", es: "clave usada", pt: "chave usada", de: "verwendeter Schlüssel", ru: "использованный ключ" }, check: { fr: "contrôle", en: "check", es: "comprobación", pt: "verificação", de: "Prüfung", ru: "проверка" } },
+    sig: { issuer: { fr: "valide, produite par l'émetteur", en: "valid, produced by the issuer", es: "válida, producida por el emisor", pt: "válida, produzida pelo emissor", de: "gültig, vom Aussteller erzeugt", ru: "действительная, выпущена эмитентом" }, none: { fr: "(absente)", en: "(absent)", es: "(ausente)", pt: "(ausente)", de: "(fehlt)", ru: "(отсутствует)" }, "hmac-public": { fr: "calculée avec la clé publique comme secret", en: "computed with the public key as the secret", es: "calculada con la clave pública como secreto", pt: "calculada com a chave pública como segredo", de: "mit dem öffentlichen Schlüssel als Geheimnis berechnet", ru: "вычислена с открытым ключом в качестве секрета" }, stale: { fr: "ancienne, ne correspond plus au contenu", en: "old, no longer matches the content", es: "antigua, ya no coincide con el contenido", pt: "antiga, já não corresponde ao conteúdo", de: "alt, passt nicht mehr zum Inhalt", ru: "старая, больше не соответствует содержимому" } },
+    key: { none: { fr: "aucune (pas de vérification)", en: "none (no verification)", es: "ninguna (sin verificación)", pt: "nenhuma (sem verificação)", de: "keiner (keine Prüfung)", ru: "нет (проверки нет)" }, pub: { fr: "clé publique de l'émetteur, lue comme un secret partagé", en: "the issuer's public key, read as a shared secret", es: "clave pública del emisor, leída como secreto compartido", pt: "chave pública do emissor, lida como segredo partilhado", de: "öffentlicher Schlüssel des Ausstellers, als gemeinsames Geheimnis gelesen", ru: "открытый ключ эмитента, прочитанный как общий секрет" }, issuer: { fr: "clé publique de l'émetteur, pour vérifier une signature RSA", en: "the issuer's public key, to verify an RSA signature", es: "clave pública del emisor, para verificar una firma RSA", pt: "chave pública do emissor, para verificar uma assinatura RSA", de: "öffentlicher Schlüssel des Ausstellers, zur Prüfung einer RSA-Signatur", ru: "открытый ключ эмитента для проверки подписи RSA" } },
+    ok: { fr: "valide", en: "valid", es: "válida", pt: "válida", de: "gültig", ru: "верна" }, ko: { fr: "invalide", en: "invalid", es: "inválida", pt: "inválida", de: "ungültig", ru: "неверна" }, skip: { fr: "ignoré", en: "skipped", es: "omitido", pt: "ignorado", de: "übersprungen", ru: "пропущена" }, stop: { fr: "arrêt", en: "stopped", es: "detenido", pt: "parado", de: "gestoppt", ru: "остановлено" }
+  };
+  /* ver : naive (suit l'en-tête) | blocknone (interdit la valeur exacte « none ») | pinned (RS256 imposé).
+     Renvoie { ok, reason, via, key, log:[{k, kind, text}] } ; reason ∈ acc | accNone | accHs | rejAlg | rejUnknown | rejNone | rejSig. */
+  function jwtVerify(tok, ver) {
+    var alg = String(tok.alg).slice(0, 20), sig = String(tok.sig), log = [];
+    function res(ok, reason, key) { return { ok: ok, reason: reason, key: key || null, log: log }; }
+    if (ver === "pinned") {
+      log.push({ k: "expect", v: "RS256" });
+      if (alg !== "RS256") return res(false, "rejAlg");
+    }
+    if (ver === "blocknone" && alg === "none") return res(false, "rejNone");
+    if (alg.toLowerCase() === "none") { log.push({ k: "key", kind: "none" }); log.push({ k: "check", kind: "skip" }); return res(true, "accNone", "none"); }
+    if (alg === "HS256") {
+      log.push({ k: "key", kind: "pub" });
+      var okH = sig === "hmac-public";
+      log.push({ k: "check", kind: okH ? "ok" : "ko" });
+      return okH ? res(true, "accHs", "pub") : res(false, "rejSig", "pub");
+    }
+    if (alg === "RS256") {
+      log.push({ k: "key", kind: "issuer" });
+      var okR = sig === "issuer";
+      log.push({ k: "check", kind: okR ? "ok" : "ko" });
+      return okR ? res(true, "acc", "issuer") : res(false, "rejSig", "issuer");
+    }
+    return res(false, "rejUnknown");
+  }
+
+  function jwtsim(root) {
+    root.classList.add("ex-js");
+    var out = root.querySelector(".sqlsim__query");
+    var resEl = root.querySelector(".sqlsim__result");
+    var note = root.querySelector(".sqlsim__note");
+    var st = { ver: "naive", tok: "legit" };
+    function render() {
+      var tk = TOK[st.tok], r = jwtVerify(tk, st.ver), bad = tk.forged;
+      var mark = function (s, on) { return on ? '<span class="t-inj">' + esc(s) + "</span>" : esc(s); };
+      var lines = [
+        T(JMSG.lbl.header) + " : " + mark(tk.alg, tk.alg !== "RS256"),
+        T(JMSG.lbl.role) + " : " + mark(tk.role, bad),
+        T(JMSG.lbl.sig) + " : " + (bad ? '<span class="t-inj">' + T(JMSG.sig[tk.sig]) + "</span>" : T(JMSG.sig[tk.sig])),
+        "—"
+      ];
+      r.log.forEach(function (l) {
+        var v = l.v ? esc(l.v) : l.k === "key" ? T(JMSG.key[l.kind]) : T(JMSG[l.kind]);
+        lines.push(T(JMSG.lbl[l.k]) + " : " + (l.k === "key" && l.kind !== "issuer" ? '<span class="t-inj">' + v + "</span>" : v));
+      });
+      if (!r.ok) lines.push('<span class="t-user">' + T(JMSG.stop) + "</span>");
+      out.innerHTML = lines.join("<br>");
+      var cls = r.ok ? (bad ? "bad" : "ok") : (bad ? "ok" : "warn");
+      resEl.className = "sqlsim__result sqlsim__result--" + cls;
+      resEl.innerHTML = T(JMSG[r.ok && !bad ? "accLegit" : r.reason]);
+      note.innerHTML = r.ok && bad ? T(st.ver === "blocknone" ? JMSG.noteBlock : JMSG.noteNaive) : "";
+      note.hidden = !note.innerHTML;
+    }
+    root.addEventListener("click", function (e) {
+      var b = e.target.closest("[data-ver], [data-tok]");
+      if (!b || !root.contains(b)) return;
+      if (b.hasAttribute("data-tok")) {
+        st.tok = b.getAttribute("data-tok");
+        root.querySelectorAll("[data-tok]").forEach(function (x) { x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
+      } else {
+        st.ver = b.getAttribute("data-ver");
+        root.querySelectorAll("[data-ver]").forEach(function (x) { x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
+      }
+      render();
+    });
+    render();
+  }
+
   function init() {
+    document.querySelectorAll("[data-jwtsim]").forEach(jwtsim);
     document.querySelectorAll("[data-ssrfsim]").forEach(ssrfsim);
     document.querySelectorAll("[data-csrfsim]").forEach(csrfsim);
     document.querySelectorAll("[data-stepper]").forEach(stepper);
@@ -705,5 +799,5 @@
   else init();
 
   /* tests (Node) : module.exports si disponible */
-  if (typeof module !== "undefined") module.exports = { tokenize: tokenize, evaluate: evaluate, USERS: USERS, scanTags: scanTags, xssAnalyze: xssAnalyze, csrfEval: csrfEval, ssrfRun: ssrfRun, ssrfParse: ssrfParse, toIPv4: toIPv4 };
+  if (typeof module !== "undefined") module.exports = { tokenize: tokenize, evaluate: evaluate, USERS: USERS, scanTags: scanTags, xssAnalyze: xssAnalyze, csrfEval: csrfEval, ssrfRun: ssrfRun, ssrfParse: ssrfParse, toIPv4: toIPv4, jwtVerify: jwtVerify, TOK: TOK };
 })();

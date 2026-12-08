@@ -11,6 +11,7 @@ from i18n_ru import ru  # noqa: E402
 import ex_xss  # noqa: E402
 import ex_csrf  # noqa: E402
 import ex_ssrf  # noqa: E402
+import ex_jwt  # noqa: E402
 
 ROOT = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(".")
 SITE = "https://manthole.github.io"
@@ -562,6 +563,7 @@ CARDS = [
     (ex_xss.XSS, *ex_xss.CARD),
     (ex_csrf.CSRF, *ex_csrf.CARD),
     (ex_ssrf.SSRF, *ex_ssrf.CARD),
+    (ex_jwt.JWT, *ex_jwt.CARD),
 ]
 
 
@@ -597,7 +599,7 @@ def build_hub():
 <h3 class="x-h k-gold">{L("Write-ups et exercices", "Write-ups and exercises", "Write-ups y ejercicios", "Write-ups e exercícios", "Write-ups und Übungen")}</h3>
 <ul class="x-rows k-gold">{"".join(rows)}</ul>"""
     url = f"{SITE}/posts/"
-    s = set_head(s, EX5, "Exercises and interactive explainers on security: the TLS 1.3 handshake, Kerberoasting, SQL injection, XSS and CSP, CSRF and SameSite cookies, SSRF, plus cryptography write-ups.", url, "Exercises")
+    s = set_head(s, EX5, "Exercises and interactive explainers on security: the TLS 1.3 handshake, Kerberoasting, SQL injection, XSS and CSP, CSRF and SameSite cookies, SSRF, JWT signature verification, plus cryptography write-ups.", url, "Exercises")
     main_html = (f'<main class="post">\n        <article>\n'
                  f'            <h2 class="post-title"><a href="{url}">{t(EX5)}</a></h2>\n'
                  f'            <div class="post-content">\n{body}\n            </div>\n'
@@ -653,6 +655,7 @@ def main():
     build_page(tpl, ex_xss.XSS, ex_xss.block(L, h3, ex_xss.XSS["k"]))
     build_page(tpl, ex_csrf.CSRF, ex_csrf.block(L, h3, ex_csrf.CSRF["k"]))
     build_page(tpl, ex_ssrf.SSRF, ex_ssrf.block(L, h3, ex_ssrf.SSRF["k"]))
+    build_page(tpl, ex_jwt.JWT, ex_jwt.block(L, h3, ex_jwt.JWT["k"]))
     build_hub()
     rename_everywhere()
     sitemap()

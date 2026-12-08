@@ -178,6 +178,39 @@ ok("SSRF : entrées hostiles, temps borné", () => {
   }
 });
 
+/* ---------------------------------------------------------------- JWT */
+const jv = (t, v) => X.jwtVerify(X.TOK[t], v);
+ok("JWT : le jeton légitime est accepté dans tous les modes", () => {
+  for (const v of ["naive", "blocknone", "pinned"]) assert.strictEqual(jv("legit", v).ok, true, v);
+});
+ok("JWT : un vérificateur naïf (alg lu dans l'en-tête) accepte alg=none et la confusion HS256", () => {
+  assert.strictEqual(jv("none", "naive").reason, "accNone");
+  assert.strictEqual(jv("None", "naive").reason, "accNone");
+  assert.strictEqual(jv("hs", "naive").reason, "accHs");
+  assert.strictEqual(jv("tamper", "naive").reason, "rejSig");
+});
+ok("JWT : interdire la valeur « none » seule ne suffit pas (None et HS256 passent)", () => {
+  assert.strictEqual(jv("none", "blocknone").reason, "rejNone");
+  assert.strictEqual(jv("None", "blocknone").ok, true);
+  assert.strictEqual(jv("hs", "blocknone").ok, true);
+});
+ok("JWT : algorithme imposé, aucun jeton falsifié n'est accepté", () => {
+  for (const t of ["none", "None", "hs", "tamper"]) assert.strictEqual(jv(t, "pinned").ok, false, t);
+  assert.strictEqual(jv("none", "pinned").reason, "rejAlg");
+  assert.strictEqual(jv("hs", "pinned").reason, "rejAlg");
+  assert.strictEqual(jv("tamper", "pinned").reason, "rejSig");
+});
+ok("JWT : invariant, en mode imposé seul RS256 + signature de l'émetteur passe (entrées aléatoires)", () => {
+  let seed = 777; const rnd = (n) => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) % n;
+  const algs = ["RS256", "HS256", "none", "None", "NONE", "nOne", "", "rs256", "HS512", "ES256", "RS256 ", "\u0000", "x".repeat(500)];
+  const sigs = ["issuer", "none", "hmac-public", "stale", "x"];
+  for (let i = 0; i < 3000; i++) {
+    const a = algs[rnd(algs.length)] + (rnd(4) === 0 ? String.fromCharCode(rnd(65535)) : ""), s = sigs[rnd(sigs.length)];
+    const r = X.jwtVerify({ alg: a, role: "admin", sig: s, forged: true }, "pinned");
+    assert.strictEqual(r.ok, a === "RS256" && s === "issuer", JSON.stringify([a.slice(0, 8), s]));
+  }
+});
+
 /* ---------------------------------------------------------------- SQL (existant) */
 ok("SQL : contournement par commentaire", () => {
   const sql = "SELECT * FROM users WHERE username = 'admin'--' AND password = ''";
