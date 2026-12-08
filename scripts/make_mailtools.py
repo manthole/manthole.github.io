@@ -248,6 +248,8 @@ def main():
     build(tpl, "dns-check", "dns", DNS_TITLE,
           "Free email DNS checker: SPF (with lookup count), DMARC policy, MX, DKIM key size, MTA-STS, TLS-RPT and DNSSEC for any domain, from your browser.",
           DNS_TOOL, "https://cloudflare-dns.com")
+    import make_explain  # les pages e-mail sont réécrites : remettre les liens vers les explications interactives
+    make_explain.link_tools()
 
 
 if __name__ == "__main__":

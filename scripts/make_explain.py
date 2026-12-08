@@ -673,6 +673,53 @@ def sitemap():
     print("sitemap.xml à jour")
 
 
+# Outil → explications interactives liées (affichées sous « Sous le capot » de chaque outil)
+TOOL_LINKS = {
+    "password-generator": ["password-hashing"],
+    "password-checker": ["password-hashing", "kerberoasting"],
+    "hash": ["password-hashing"],
+    "encoder": ["xss-csp", "jwt"],
+    "jwt-decoder": ["jwt", "oauth-pkce"],
+    "ioc": ["incident-response", "sigma-rule"],
+    "deobfuscator": ["sigma-rule", "incident-response"],
+    "email-headers": ["spf-dkim-dmarc"],
+    "dns-check": ["spf-dkim-dmarc", "dns-poisoning"],
+}
+LINKS_START, LINKS_END = "<!-- explain:links -->", "<!-- /explain:links -->"
+
+
+def link_tools():
+    """Ajoute (ou remplace) sous la frise « Sous le capot » de chaque outil un bloc de cartes vers les explications
+    liées. Idempotent ; à relancer après make_mailtools.py, qui réécrit les pages e-mail (il l'appelle lui-même)."""
+    by_slug = {p["slug"]: (p, icon, desc) for p, icon, desc in CARDS}
+    n = 0
+    for tool, slugs in TOOL_LINKS.items():
+        path = ROOT / "tools" / tool / "index.html"
+        s = path.read_text(encoding="utf-8")
+        cards = []
+        for slug in slugs:
+            p, icon, desc = by_slug[slug]
+            cards.append(
+                f'<li data-reveal><a class="x-card {p["k"]}" href="{SITE}/explain/{slug}/">'
+                f'{chip_dot(L("Interactif", "Interactive", "Interactivo", "Interativo", "Interaktiv"))}'
+                f'<span class="x-card__title">{icon} {t(p["title"])}</span><span class="x-card__desc">{t(desc)}</span>'
+                f'<span class="x-card__foot"><span></span><span class="x-cta">{L("explorer ›", "explore ›", "explorar ›", "explorar ›", "erkunden ›")}</span></span></a></li>')
+        flow_k = re.search(r'<section class="tool-flow (k-[a-z]+)">', s).group(1)
+        block = (f'{LINKS_START}<section class="tool-learn {flow_k}"><h3 class="x-h">'
+                 f'{L("Pour comprendre", "To understand it", "Para entenderlo", "Para perceber", "Zum Verstehen", "Чтобы разобраться")}</h3>'
+                 f'<ul class="x-cards {flow_k}">{"".join(cards)}</ul></section>{LINKS_END}')
+        if LINKS_START in s:
+            o = re.sub(re.escape(LINKS_START) + r".*?" + re.escape(LINKS_END), lambda m: block, s, count=1, flags=re.S)
+        else:
+            m = re.search(r'<section class="tool-flow k-[a-z]+">.*?</section>', s, flags=re.S)
+            assert m, f"frise « Sous le capot » introuvable dans {path}"
+            o = s[:m.end()] + block + s[m.end():]
+        if o != s:
+            path.write_text(o, encoding="utf-8")
+            n += 1
+    print(f"liens outils → explications : {n} page(s) mise(s) à jour")
+
+
 def main():
     tpl = (ROOT / "about" / "index.html").read_text(encoding="utf-8")
     build_page(tpl, TLS, "")
@@ -693,6 +740,7 @@ def main():
     build_page(tpl, ex_ir.IR, ex_ir.block(L, h3, ex_ir.IR["k"]))
     build_page(tpl, ex_bof.BOF, ex_bof.block(L, h3, ex_bof.BOF["k"]))
     build_hub()
+    link_tools()
     rename_everywhere()
     sitemap()
     sync_ru()

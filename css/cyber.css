@@ -1596,6 +1596,8 @@
 :root .tools-cards .tool-card__tag { margin: 0; padding: 0; }
 :root .tool-flow { margin: 10px 0 8px; }
 :root .tool-flow .x-h { margin-top: 30px; }
+:root .tool-learn { margin: 10px 0 8px; }
+:root .tool-learn .x-h { margin-top: 30px; }
 :root .tool-back { margin-top: 26px; }
 
 /* ---------- Pages : projets ---------- */
