@@ -423,6 +423,33 @@ ok("Réponse à incident : score et niveaux", () => {
   assert.strictEqual(X.irScore(["ok", "warn", null]).answered, 2);
 });
 
+/* ---------------------------------------------------------------- débordement de pile */
+const A = (n) => "A".repeat(n);
+ok("Pile : 15 caractères tiennent, le 16e ne pose le zéro que sur un octet déjà nul (avec canari)", () => {
+  assert.strictEqual(X.bofRun(A(15), "strcpy", {}).res, "fits");
+  assert.strictEqual(X.bofRun(A(16), "strcpy", { canary: true }).res, "nulOnly");
+  assert.strictEqual(X.bofRun(A(17), "strcpy", { canary: true }).res, "smash");
+});
+ok("Pile : sans canari, RBP puis adresse de retour ; 0x4141… lue par ret", () => {
+  assert.strictEqual(X.bofRun(A(17), "strcpy", {}).res, "rbp");
+  const r = X.bofRun(A(32), "strcpy", {});
+  assert.strictEqual(r.res, "ret");
+  assert.strictEqual(r.retHex, "0x4141414141414141");
+  assert.strictEqual(X.bofRun(A(24), "strcpy", {}).retHex, "0x0000555555555100"); /* le zéro final suffit à modifier l'octet de poids faible */
+  assert.strictEqual(X.bofRun(A(40), "strcpy", {}).retHex, "0x4141414141414141");
+  assert.strictEqual(X.bofRun(A(40), "strcpy", { nx: true, aslr: true }).res, "retHard");
+  assert.strictEqual(X.bofRun(A(40), "strcpy", { nx: true }).outcome, "bad");
+});
+ok("Pile : copie bornée, jamais de débordement ; le canari détecte avant ret quelle que soit la longueur", () => {
+  for (let n = 0; n <= 64; n++) {
+    assert.strictEqual(X.bofRun(A(n), "bounded", {}).over, 0, "bounded " + n);
+    const c = X.bofRun(A(n), "strcpy", { canary: true, nx: true, aslr: true });
+    assert.ok(n <= 16 ? c.outcome === "ok" : c.res === "smash", "canary " + n);
+  }
+  assert.strictEqual(X.bofRun("x".repeat(100000), "strcpy", {}).mem.length, 32);
+  assert.ok(X.bofRun("é\u0000<script>", "strcpy", {}).mem.every((m) => m.b >= 0 && m.b < 256));
+});
+
 /* ---------------------------------------------------------------- SQL (existant) */
 ok("SQL : contournement par commentaire", () => {
   const sql = "SELECT * FROM users WHERE username = 'admin'--' AND password = ''";

@@ -1022,6 +1022,98 @@
     render();
   }
 
+  /* ------------------------------------------------------------ visualisation d'un débordement de pile (x86-64, petit-boutiste)
+     Cadre simplifié : char nom[16], [canari 8], RBP sauvegardé 8, adresse de retour 8. Aucun code n'est exécuté. */
+  var BOF_CANARY = [0x00, 0xa3, 0x5f, 0x19, 0xc2, 0x7e, 0x44, 0xd8];
+  var BOF_RBP = [0x40, 0x1f, 0x2e, 0x4b, 0xfc, 0x7f, 0x00, 0x00];   /* 0x00007ffc4b2e1f40 */
+  var BOF_RET = [0x89, 0x51, 0x55, 0x55, 0x55, 0x55, 0x00, 0x00];   /* 0x0000555555555189 */
+  function bofRun(input, mode, prot) {
+    prot = prot || {};
+    var bytes = [];
+    var s = String(input).slice(0, 64);
+    for (var i = 0; i < s.length; i++) { var c = s.charCodeAt(i); bytes.push(c > 126 || c < 32 ? 0x3f : c); }
+    if (mode === "bounded") bytes = bytes.slice(0, 15);       /* fgets(nom, sizeof nom, …) : 15 caractères + NUL */
+    bytes.push(0x00);                                        /* terminateur écrit par la copie */
+    var regions = [{ k: "buf", init: Array(16).fill(0xcc) }];
+    if (prot.canary) regions.push({ k: "canary", init: BOF_CANARY });
+    regions.push({ k: "rbp", init: BOF_RBP }, { k: "ret", init: BOF_RET });
+    var mem = [], changed = {};
+    regions.forEach(function (r) { r.init.forEach(function (b, j) { mem.push({ k: r.k, b: b, orig: b, w: false, j: j }); }); });
+    for (var p = 0; p < bytes.length && p < mem.length; p++) {
+      mem[p].w = true; mem[p].b = bytes[p];
+      if (mem[p].k !== "buf" && bytes[p] !== mem[p].orig) changed[mem[p].k] = true;
+    }
+    var over = Math.max(0, bytes.length - 16);
+    var ret = mem.filter(function (m) { return m.k === "ret"; }).map(function (m) { return m.b; });
+    var retHex = "0x" + ret.slice().reverse().map(function (b) { return (b < 16 ? "0" : "") + b.toString(16); }).join("");
+    var outcome, res;
+    if (changed.canary) { outcome = "warn"; res = "smash"; }
+    else if (changed.ret) { outcome = prot.nx && prot.aslr ? "warn" : "bad"; res = prot.nx && prot.aslr ? "retHard" : "ret"; }
+    else if (changed.rbp) { outcome = "warn"; res = "rbp"; }
+    else { outcome = "ok"; res = over > 0 ? "nulOnly" : "fits"; }
+    return { mem: mem, over: over, changed: changed, retHex: retHex, outcome: outcome, res: res, len: bytes.length - 1 };
+  }
+  var BMSG = {
+    region: { buf: { fr: "nom[16]", en: "nom[16]", es: "nom[16]", pt: "nom[16]", de: "nom[16]", ru: "nom[16]" }, canary: { fr: "canari", en: "canary", es: "canario", pt: "canário", de: "Canary", ru: "канарейка" }, rbp: { fr: "RBP sauvegardé", en: "saved RBP", es: "RBP guardado", pt: "RBP guardado", de: "gesicherter RBP", ru: "сохранённый RBP" }, ret: { fr: "adresse de retour", en: "return address", es: "dirección de retorno", pt: "endereço de retorno", de: "Rücksprungadresse", ru: "адрес возврата" } },
+    info: { fr: "{n} octet(s) copiés + le zéro final · débordement : {o} octet(s) · adresse de retour lue par <code>ret</code> : <code>{r}</code>", en: "{n} byte(s) copied + the final zero · overflow: {o} byte(s) · return address read by <code>ret</code>: <code>{r}</code>", es: "{n} byte(s) copiados + el cero final · desbordamiento: {o} byte(s) · dirección de retorno leída por <code>ret</code>: <code>{r}</code>", pt: "{n} byte(s) copiados + o zero final · transbordo: {o} byte(s) · endereço de retorno lido por <code>ret</code>: <code>{r}</code>", de: "{n} Byte(s) kopiert + abschließende Null · Überlauf: {o} Byte(s) · von <code>ret</code> gelesene Rücksprungadresse: <code>{r}</code>", ru: "скопировано байт: {n} + завершающий ноль · переполнение, байт: {o} · адрес возврата, который прочитает <code>ret</code>: <code>{r}</code>" },
+    res: {
+      fits: { fr: "Tout tient dans le tampon : rien d'autre n'est touché.", en: "Everything fits in the buffer: nothing else is touched.", es: "Todo cabe en el búfer: no se toca nada más.", pt: "Tudo cabe no buffer: nada mais é tocado.", de: "Alles passt in den Puffer: Nichts anderes wird berührt.", ru: "Всё помещается в буфер: больше ничего не затронуто." },
+      nulOnly: { fr: "Seul le zéro final déborde, sur un octet qui valait déjà zéro : rien ne change. Un caractère de plus et ce ne serait plus vrai.", en: "Only the final zero overflows, onto a byte that was already zero: nothing changes. One more character and that would no longer hold.", es: "Solo se desborda el cero final, sobre un byte que ya valía cero: no cambia nada. Un carácter más y dejaría de ser así.", pt: "Só o zero final transborda, sobre um byte que já valia zero: nada muda. Mais um carácter e deixaria de ser assim.", de: "Nur die abschließende Null läuft über, auf ein Byte, das schon null war: Nichts ändert sich. Ein Zeichen mehr, und das gilt nicht mehr.", ru: "Переполняет только завершающий ноль, и попадает он на байт, который и так был нулём: ничего не меняется. Ещё один символ — и это уже не так." },
+      rbp: { fr: "Le pointeur de cadre sauvegardé est écrasé : l'appelant repartira avec une pile faussée, plantage probable. L'adresse de retour est encore intacte, pour l'instant.", en: "The saved frame pointer is overwritten: the caller will resume with a corrupted stack, a likely crash. The return address is still intact, for now.", es: "El puntero de marco guardado queda sobrescrito: el llamador seguirá con una pila corrupta, cuelgue probable. La dirección de retorno sigue intacta, por ahora.", pt: "O ponteiro de quadro guardado é sobrescrito: o chamador continuará com uma pilha corrompida, falha provável. O endereço de retorno ainda está intacto, por agora.", de: "Der gesicherte Framepointer ist überschrieben: Der Aufrufer läuft mit beschädigtem Stack weiter, ein Absturz ist wahrscheinlich. Die Rücksprungadresse ist noch intakt, vorerst.", ru: "Сохранённый указатель кадра перезаписан: вызывающая функция продолжит с испорченным стеком, вероятен сбой. Адрес возврата пока цел." },
+      ret: { fr: "L'adresse de retour est écrasée par l'entrée : à <code>ret</code>, le processeur saute là où l'entrée l'a décidé. Avec des « A », c'est un plantage ; avec des octets choisis, c'est un détournement du programme.", en: "The return address is overwritten by the input: at <code>ret</code>, the CPU jumps wherever the input decided. With \"A\"s it is a crash; with chosen bytes it is a hijack of the program.", es: "La dirección de retorno queda sobrescrita por la entrada: en <code>ret</code>, el procesador salta adonde la entrada decidió. Con «A» es un cuelgue; con bytes elegidos, es un secuestro del programa.", pt: "O endereço de retorno é sobrescrito pela entrada: no <code>ret</code>, o processador salta para onde a entrada decidiu. Com «A» é uma falha; com bytes escolhidos é um desvio do programa.", de: "Die Rücksprungadresse wird von der Eingabe überschrieben: Bei <code>ret</code> springt der Prozessor dorthin, wo die Eingabe es bestimmt. Mit „A“ ist es ein Absturz, mit gewählten Bytes eine Übernahme des Programms.", ru: "Адрес возврата перезаписан вводом: на <code>ret</code> процессор переходит туда, куда указал ввод. С буквами «A» это сбой, с подобранными байтами — перехват управления программой." },
+      retHard: { fr: "L'adresse de retour est écrasée, mais NX interdit d'exécuter du code placé sur la pile et l'ASLR rend les adresses imprévisibles : plantage, et une exploitation bien plus difficile. La faille, elle, est toujours là.", en: "The return address is overwritten, but NX forbids running code placed on the stack and ASLR makes addresses unpredictable: a crash, and much harder exploitation. The flaw itself is still there.", es: "La dirección de retorno está sobrescrita, pero NX impide ejecutar código colocado en la pila y ASLR vuelve imprevisibles las direcciones: cuelgue y una explotación mucho más difícil. El fallo, eso sí, sigue ahí.", pt: "O endereço de retorno é sobrescrito, mas o NX impede executar código colocado na pilha e o ASLR torna os endereços imprevisíveis: falha, e uma exploração muito mais difícil. A falha em si continua lá.", de: "Die Rücksprungadresse ist überschrieben, aber NX verbietet, Code auf dem Stack auszuführen, und ASLR macht Adressen unvorhersehbar: Absturz und eine viel schwierigere Ausnutzung. Die Lücke selbst bleibt.", ru: "Адрес возврата перезаписан, но NX запрещает исполнять код, размещённый в стеке, а ASLR делает адреса непредсказуемыми: сбой и гораздо более трудная эксплуатация. Сама уязвимость при этом остаётся." },
+      smash: { fr: "Le canari a changé : avant même <code>ret</code>, le programme détecte la corruption et s'arrête (« stack smashing detected »). Pas de détournement, mais un arrêt brutal.", en: "The canary changed: even before <code>ret</code>, the program detects the corruption and stops (\"stack smashing detected\"). No hijack, but an abrupt stop.", es: "El canario cambió: antes incluso de <code>ret</code>, el programa detecta la corrupción y se detiene («stack smashing detected»). Sin secuestro, pero con una parada brusca.", pt: "O canário mudou: antes mesmo do <code>ret</code>, o programa deteta a corrupção e para («stack smashing detected»). Sem desvio, mas com uma paragem brusca.", de: "Der Canary hat sich geändert: Noch vor <code>ret</code> erkennt das Programm die Beschädigung und bricht ab („stack smashing detected“). Keine Übernahme, aber ein harter Abbruch.", ru: "Канарейка изменилась: ещё до <code>ret</code> программа обнаруживает повреждение и останавливается («stack smashing detected»). Перехвата нет, но есть аварийное завершение." }
+    }
+  };
+  function bofsim(root) {
+    root.classList.add("ex-js");
+    var inp = root.querySelector('[name="sim-bof"]');
+    var grid = root.querySelector(".bofsim__stack");
+    var info = root.querySelector(".bofsim__info");
+    var resEl = root.querySelector(".sqlsim__result");
+    var st = { mode: "strcpy", prot: {} };
+    function hex(b) { return (b < 16 ? "0" : "") + b.toString(16); }
+    function render() {
+      var r = bofRun(inp.value, st.mode, st.prot);
+      var rows = [], order = ["ret", "rbp", "canary", "buf"];
+      order.forEach(function (k) {
+        var cells = r.mem.filter(function (m) { return m.k === k; });
+        if (!cells.length) return;
+        for (var off = cells.length - 8; off >= 0; off -= 8) {
+          var chunk = cells.slice(off, off + 8);
+          var label = T(BMSG.region[k]) + (k === "buf" ? (off ? " [8–15]" : " [0–7]") : "");
+          var tds = chunk.map(function (m) {
+            var cls = "bofsim__cell" + (m.w ? (m.k === "buf" ? " is-w" : (m.b !== m.orig ? " is-hit" : " is-same")) : "");
+            var ch = m.w && m.b >= 32 && m.b < 127 ? esc(String.fromCharCode(m.b)) : "";
+            return '<span class="' + cls + '"><b>' + hex(m.b) + "</b>" + (ch ? "<i>" + ch + "</i>" : "") + "</span>";
+          }).join("");
+          rows.push('<div class="bofsim__row bofsim__row--' + k + '"><span class="bofsim__lbl">' + label + "</span>" + tds + "</div>");
+        }
+      });
+      grid.innerHTML = rows.join("");
+      info.innerHTML = LANGS.map(function (l) { return '<span lang="' + l + '">' + BMSG.info[l].replace("{n}", r.len).replace("{o}", r.over).replace("{r}", r.retHex) + "</span>"; }).join("");
+      resEl.className = "sqlsim__result sqlsim__result--" + r.outcome;
+      resEl.innerHTML = T(BMSG.res[r.res]);
+    }
+    root.addEventListener("click", function (e) {
+      var b = e.target.closest("[data-bmode], [data-bprot], [data-example]");
+      if (!b || !root.contains(b)) return;
+      if (b.hasAttribute("data-example")) inp.value = b.getAttribute("data-example");
+      else if (b.hasAttribute("data-bmode")) {
+        st.mode = b.getAttribute("data-bmode");
+        root.querySelectorAll("[data-bmode]").forEach(function (x) { x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
+      } else {
+        var k = b.getAttribute("data-bprot");
+        st.prot[k] = !st.prot[k];
+        b.setAttribute("aria-pressed", st.prot[k] ? "true" : "false");
+      }
+      render();
+    });
+    inp.addEventListener("input", render);
+    root.querySelector(".sqlsim__form").addEventListener("submit", function (e) { e.preventDefault(); });
+    render();
+  }
+
   /* ------------------------------------------------------------ simulateur XSS / CSP */
   var XMSG = {
     escaped: { fr: "Les caractères spéciaux sont transformés en entités (<code>&amp;lt;</code>, <code>&amp;quot;</code>…) : le navigateur affiche ta saisie comme du texte et ne l'interprète jamais comme du HTML.", en: "Special characters are turned into entities (<code>&amp;lt;</code>, <code>&amp;quot;</code>…): the browser shows your input as text and never interprets it as HTML.", es: "Los caracteres especiales se convierten en entidades (<code>&amp;lt;</code>, <code>&amp;quot;</code>…): el navegador muestra tu entrada como texto y nunca la interpreta como HTML.", pt: "Os carateres especiais são transformados em entidades (<code>&amp;lt;</code>, <code>&amp;quot;</code>…): o navegador mostra a tua entrada como texto e nunca a interpreta como HTML.", de: "Sonderzeichen werden zu Entitäten (<code>&amp;lt;</code>, <code>&amp;quot;</code>…): Der Browser zeigt deine Eingabe als Text an und interpretiert sie nie als HTML.", ru: "Специальные символы превращаются в сущности (<code>&amp;lt;</code>, <code>&amp;quot;</code>…): браузер показывает твой ввод как текст и никогда не читает его как HTML." },
@@ -1483,6 +1575,7 @@
   }
 
   function init() {
+    document.querySelectorAll("[data-bofsim]").forEach(bofsim);
     document.querySelectorAll("[data-irsim]").forEach(irsim);
     document.querySelectorAll("[data-sigmasim]").forEach(sigmasim);
     document.querySelectorAll("[data-arpsim]").forEach(arpsim);
@@ -1505,5 +1598,5 @@
   else init();
 
   /* tests (Node) : module.exports si disponible */
-  if (typeof module !== "undefined") module.exports = { tokenize: tokenize, evaluate: evaluate, USERS: USERS, scanTags: scanTags, xssAnalyze: xssAnalyze, csrfEval: csrfEval, ssrfRun: ssrfRun, ssrfParse: ssrfParse, toIPv4: toIPv4, jwtVerify: jwtVerify, TOK: TOK, pwCrack: pwCrack, PW_RATE: PW_RATE, ntlmRun: ntlmRun, NMSG: NMSG, oauthRun: oauthRun, OMSG: OMSG, gtRun: gtRun, dmarcRun: dmarcRun, dnsPoison: dnsPoison, arpRun: arpRun, AMSG: AMSG, sigmaEval: sigmaEval, sigmaYaml: sigmaYaml, irScore: irScore };
+  if (typeof module !== "undefined") module.exports = { tokenize: tokenize, evaluate: evaluate, USERS: USERS, scanTags: scanTags, xssAnalyze: xssAnalyze, csrfEval: csrfEval, ssrfRun: ssrfRun, ssrfParse: ssrfParse, toIPv4: toIPv4, jwtVerify: jwtVerify, TOK: TOK, pwCrack: pwCrack, PW_RATE: PW_RATE, ntlmRun: ntlmRun, NMSG: NMSG, oauthRun: oauthRun, OMSG: OMSG, gtRun: gtRun, dmarcRun: dmarcRun, dnsPoison: dnsPoison, arpRun: arpRun, AMSG: AMSG, sigmaEval: sigmaEval, sigmaYaml: sigmaYaml, irScore: irScore, bofRun: bofRun };
 })();

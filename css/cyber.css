@@ -2218,6 +2218,20 @@
 :root .irsim__fb--ok { color: var(--c-green); }
 :root .irsim__fb--warn { color: var(--c-orange); }
 :root .irsim__fb--bad { color: var(--c-red); }
+:root .bofsim [data-bmode="strcpy"][aria-pressed="true"] { --k: var(--c-red); }
+:root .bofsim :is([data-bmode="bounded"], [data-bprot])[aria-pressed="true"] { --k: var(--c-green); }
+:root .bofsim__stack { display: grid; gap: 4px; }
+:root .bofsim__row { display: grid; grid-template-columns: 9.5em repeat(8, minmax(0, 1fr)); gap: 4px; align-items: stretch; }
+:root .bofsim__row--ret, :root .bofsim__row--canary { margin-bottom: 4px; }
+:root .bofsim__lbl { align-self: center; font-family: var(--mono); font-size: 0.7rem; color: var(--muted); }
+:root .bofsim__cell { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 2.4em; border: 1px solid var(--border); border-radius: 4px; font-family: var(--mono); font-size: 0.68rem; color: var(--muted); }
+:root .bofsim__cell b { font-weight: 400; }
+:root .bofsim__cell i { font-style: normal; font-weight: 700; color: var(--text); }
+:root .bofsim__cell.is-w { border-color: var(--c-green); background: color-mix(in srgb, var(--c-green) 16%, transparent); }
+:root .bofsim__cell.is-same { border-style: dashed; }
+:root .bofsim__cell.is-hit { border-color: var(--c-red); background: color-mix(in srgb, var(--c-red) 22%, transparent); color: var(--text); }
+:root .bofsim__info { margin: 12px 0 0; font-family: var(--mono); font-size: 0.75rem; color: var(--muted); }
+@media (max-width: 640px) { :root .bofsim__row { grid-template-columns: repeat(8, minmax(0, 1fr)); } :root .bofsim__lbl { grid-column: 1 / -1; } }
 :root .sqlsim__form { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px 14px; margin: 0 0 10px; }
 :root .sqlsim__form label { display: flex; flex-direction: column; gap: 4px; font-family: var(--mono); font-size: 0.75rem; color: var(--muted); }
 :root .sqlsim__form input {
