@@ -404,6 +404,94 @@
     ok: { fr: "Hors de portée en pratique.", en: "Out of reach in practice.", es: "Fuera de alcance en la práctica.", pt: "Fora de alcance na prática.", de: "Praktisch außer Reichweite.", ru: "На практике недостижимо." }
   };
 
+  /* ------------------------------------------------------------ simulateur relais NTLM / pass-the-hash
+     Modèle logique : attaque (smb | ldap | adcs | pth) × défenses { llmnr, smb, ldap, epa, laps } (true = défense active). */
+  var NMSG = {
+    svc: { smb: { fr: "SMB (partage de fichiers)", en: "SMB (file share)", es: "SMB (recurso compartido)", pt: "SMB (partilha de ficheiros)", de: "SMB (Dateifreigabe)", ru: "SMB (общий ресурс)" },
+           ldap: { fr: "LDAP (annuaire)", en: "LDAP (directory)", es: "LDAP (directorio)", pt: "LDAP (diretório)", de: "LDAP (Verzeichnis)", ru: "LDAP (каталог)" },
+           adcs: { fr: "AD CS (inscription web)", en: "AD CS (web enrollment)", es: "AD CS (inscripción web)", pt: "AD CS (inscrição web)", de: "AD CS (Web-Registrierung)", ru: "AD CS (веб-регистрация)" } },
+    poison: { fr: "la victime cherche <code>\\\\fichiers-old</code>, inconnu du DNS ; l'attaquant répond en LLMNR « c'est moi »", en: "the victim looks up <code>\\\\files-old</code>, unknown to DNS; the attacker answers over LLMNR \"that's me\"", es: "la víctima busca <code>\\\\archivos-old</code>, desconocido para el DNS; el atacante responde por LLMNR «soy yo»", pt: "a vítima procura <code>\\\\ficheiros-old</code>, desconhecido do DNS; o atacante responde por LLMNR «sou eu»", de: "das Opfer sucht <code>\\\\dateien-alt</code>, dem DNS unbekannt; der Angreifer antwortet per LLMNR „das bin ich“", ru: "жертва ищет <code>\\\\files-old</code>, которого нет в DNS; атакующий отвечает по LLMNR «это я»" },
+    coerce: { fr: "LLMNR et NBT-NS coupés : plus de réponse empoisonnée. Reste à forcer une machine à s'authentifier (contrainte par appel RPC)", en: "LLMNR and NBT-NS off: no more poisoned answers. Forcing a machine to authenticate (coercion via an RPC call) remains", es: "LLMNR y NBT-NS desactivados: no más respuestas envenenadas. Queda forzar a una máquina a autenticarse (coerción por llamada RPC)", pt: "LLMNR e NBT-NS desligados: acabaram as respostas envenenadas. Resta forçar uma máquina a autenticar-se (coerção por chamada RPC)", de: "LLMNR und NBT-NS aus: keine vergifteten Antworten mehr. Bleibt, eine Maschine zur Anmeldung zu zwingen (Coercion per RPC-Aufruf)", ru: "LLMNR и NBT-NS отключены: отравленных ответов больше нет. Остаётся вынудить машину пройти аутентификацию (принуждение через RPC-вызов)" },
+    relay: { fr: "l'attaquant ouvre une connexion vers {svc} et fait passer le défi à la victime, puis sa réponse à la cible", en: "the attacker opens a connection to {svc} and passes the challenge to the victim, then the victim's response to the target", es: "el atacante abre una conexión hacia {svc} y pasa el desafío a la víctima, luego su respuesta al objetivo", pt: "o atacante abre uma ligação para {svc} e passa o desafio à vítima, depois a resposta dela ao alvo", de: "der Angreifer öffnet eine Verbindung zu {svc} und reicht die Challenge an das Opfer weiter, dann dessen Antwort an das Ziel", ru: "атакующий открывает соединение с {svc}, передаёт вызов жертве, а затем её ответ цели" },
+    dump: { fr: "l'attaquant, administrateur d'un poste compromis, lit en mémoire le hachage NT du compte administrateur local", en: "the attacker, admin of a compromised workstation, reads the local administrator account's NT hash from memory", es: "el atacante, administrador de un equipo comprometido, lee en memoria el hash NT de la cuenta de administrador local", pt: "o atacante, administrador de um posto comprometido, lê em memória o hash NT da conta de administrador local", de: "der Angreifer, Admin eines kompromittierten Rechners, liest den NT-Hash des lokalen Administratorkontos aus dem Speicher", ru: "атакующий, администратор скомпрометированного компьютера, читает из памяти NT-хеш учётной записи локального администратора" },
+    reuse: { fr: "il répond lui-même au défi NTLM d'un autre poste avec ce hachage, sans connaître le mot de passe", en: "they answer another workstation's NTLM challenge themselves with that hash, without knowing the password", es: "responde él mismo al desafío NTLM de otro equipo con ese hash, sin conocer la contraseña", pt: "responde ele próprio ao desafio NTLM de outro posto com esse hash, sem conhecer a palavra-passe", de: "er beantwortet die NTLM-Challenge eines anderen Rechners selbst mit diesem Hash, ohne das Passwort zu kennen", ru: "он сам отвечает на NTLM-вызов другого компьютера этим хешем, не зная пароля" },
+    lbl: { lure: { fr: "appât", en: "lure", es: "señuelo", pt: "isco", de: "Köder", ru: "приманка" }, path: { fr: "relais", en: "relay", es: "relé", pt: "retransmissão", de: "Relay", ru: "ретрансляция" }, steal: { fr: "vol", en: "theft", es: "robo", pt: "roubo", de: "Diebstahl", ru: "кража" }, use: { fr: "réutilisation", en: "reuse", es: "reutilización", pt: "reutilização", de: "Wiederverwendung", ru: "повторное использование" }, check: { fr: "contrôle de la cible", en: "target check", es: "control del objetivo", pt: "controlo do alvo", de: "Prüfung am Ziel", ru: "проверка на цели" } },
+    chk: {
+      sign: { fr: "signature SMB exigée : la session doit être signée avec une clé tirée du hachage de la victime, que l'attaquant n'a pas", en: "SMB signing required: the session must be signed with a key derived from the victim's hash, which the attacker lacks", es: "firma SMB exigida: la sesión debe firmarse con una clave derivada del hash de la víctima, que el atacante no tiene", pt: "assinatura SMB exigida: a sessão tem de ser assinada com uma chave derivada do hash da vítima, que o atacante não tem", de: "SMB-Signierung erforderlich: Die Sitzung muss mit einem aus dem Hash des Opfers abgeleiteten Schlüssel signiert werden, den der Angreifer nicht hat", ru: "требуется подпись SMB: сеанс должен подписываться ключом, производным от хеша жертвы, которого у атакующего нет" },
+      bind: { fr: "signature et liaison de canal LDAP : la réponse doit être liée au canal TLS de la vraie connexion, ce qui trahit le relais", en: "LDAP signing and channel binding: the response must be bound to the TLS channel of the real connection, which exposes the relay", es: "firma y enlace de canal LDAP: la respuesta debe estar ligada al canal TLS de la conexión real, lo que delata el relé", pt: "assinatura e ligação de canal LDAP: a resposta tem de estar ligada ao canal TLS da ligação real, o que denuncia a retransmissão", de: "LDAP-Signierung und Channel Binding: Die Antwort muss an den TLS-Kanal der echten Verbindung gebunden sein, was das Relay verrät", ru: "подпись и привязка канала LDAP: ответ должен быть привязан к TLS-каналу настоящего соединения, и ретрансляция выдаёт себя" },
+      epa: { fr: "HTTPS avec EPA sur AD CS : la réponse doit porter l'empreinte du canal TLS établi avec le vrai serveur", en: "HTTPS with EPA on AD CS: the response must carry the fingerprint of the TLS channel established with the real server", es: "HTTPS con EPA en AD CS: la respuesta debe llevar la huella del canal TLS establecido con el servidor real", pt: "HTTPS com EPA no AD CS: a resposta tem de levar a impressão do canal TLS estabelecido com o servidor real", de: "HTTPS mit EPA auf AD CS: Die Antwort muss den Fingerabdruck des TLS-Kanals mit dem echten Server tragen", ru: "HTTPS с EPA на AD CS: ответ должен нести отпечаток TLS-канала, установленного с настоящим сервером" },
+      laps: { fr: "LAPS : chaque poste a son propre mot de passe administrateur local, le hachage volé ne vaut que sur le poste d'origine", en: "LAPS: each workstation has its own local administrator password, so the stolen hash only works on its original machine", es: "LAPS: cada equipo tiene su propia contraseña de administrador local, el hash robado solo vale en el equipo de origen", pt: "LAPS: cada posto tem a sua própria palavra-passe de administrador local, o hash roubado só vale no posto de origem", de: "LAPS: Jeder Rechner hat sein eigenes lokales Administratorpasswort, der gestohlene Hash gilt nur auf dem Ursprungsrechner", ru: "LAPS: у каждого компьютера свой пароль локального администратора, украденный хеш годится только на исходной машине" },
+      none: { fr: "aucune liaison entre la réponse et la cible : session acceptée", en: "nothing binds the response to the target: session accepted", es: "nada liga la respuesta al objetivo: sesión aceptada", pt: "nada liga a resposta ao alvo: sessão aceite", de: "nichts bindet die Antwort an das Ziel: Sitzung akzeptiert", ru: "ответ ничем не привязан к цели: сеанс принят" },
+      same: { fr: "même mot de passe administrateur local sur ce poste : session acceptée", en: "same local administrator password on this workstation: session accepted", es: "misma contraseña de administrador local en este equipo: sesión aceptada", pt: "mesma palavra-passe de administrador local neste posto: sessão aceite", de: "gleiches lokales Administratorpasswort auf diesem Rechner: Sitzung akzeptiert", ru: "на этом компьютере тот же пароль локального администратора: сеанс принят" }
+    },
+    res: {
+      relayOk: { fr: "Relais réussi : {svc} a ouvert une session au nom de la victime. L'attaquant n'a jamais vu son mot de passe ni son hachage.", en: "Relay succeeded: {svc} opened a session as the victim. The attacker never saw their password or hash.", es: "Relé con éxito: {svc} abrió una sesión en nombre de la víctima. El atacante nunca vio su contraseña ni su hash.", pt: "Retransmissão bem-sucedida: {svc} abriu uma sessão em nome da vítima. O atacante nunca viu a palavra-passe nem o hash.", de: "Relay erfolgreich: {svc} hat eine Sitzung im Namen des Opfers geöffnet. Der Angreifer hat weder Passwort noch Hash gesehen.", ru: "Ретрансляция удалась: {svc} открыл сеанс от имени жертвы. Атакующий так и не увидел ни пароля, ни хеша." },
+      relayWarn: { fr: "Cet appât est fermé, mais la cible accepterait toujours une authentification relayée : une contrainte d'authentification suffirait. Il faut protéger la cible elle-même.", en: "This lure is closed, but the target would still accept a relayed authentication: coercion would be enough. The target itself must be protected.", es: "Este señuelo está cerrado, pero el objetivo seguiría aceptando una autenticación retransmitida: bastaría una coerción. Hay que proteger el propio objetivo.", pt: "Este isco está fechado, mas o alvo continuaria a aceitar uma autenticação retransmitida: bastaria uma coerção. É preciso proteger o próprio alvo.", de: "Dieser Köder ist zu, aber das Ziel würde eine weitergeleitete Anmeldung weiter akzeptieren: Coercion würde genügen. Das Ziel selbst muss geschützt werden.", ru: "Эта приманка закрыта, но цель по-прежнему приняла бы ретранслированную аутентификацию: хватило бы принуждения. Защищать нужно саму цель." },
+      relayStop: { fr: "Relais bloqué par la cible : l'authentification relayée ne sert à rien.", en: "Relay blocked by the target: the relayed authentication is useless.", es: "Relé bloqueado por el objetivo: la autenticación retransmitida no sirve de nada.", pt: "Retransmissão bloqueada pelo alvo: a autenticação retransmitida não serve para nada.", de: "Relay vom Ziel blockiert: Die weitergeleitete Anmeldung ist nutzlos.", ru: "Ретрансляция заблокирована целью: пересланная аутентификация бесполезна." },
+      pthOk: { fr: "Pass-the-hash réussi : l'attaquant est administrateur d'un deuxième poste, puis d'un troisième… avec un seul hachage.", en: "Pass-the-hash succeeded: the attacker is admin of a second workstation, then a third… with a single hash.", es: "Pass-the-hash con éxito: el atacante es administrador de un segundo equipo, luego de un tercero… con un solo hash.", pt: "Pass-the-hash bem-sucedido: o atacante é administrador de um segundo posto, depois de um terceiro… com um só hash.", de: "Pass-the-Hash erfolgreich: Der Angreifer ist Admin eines zweiten Rechners, dann eines dritten… mit einem einzigen Hash.", ru: "Pass-the-hash удался: атакующий стал администратором второго компьютера, затем третьего… с одним хешем." },
+      pthStop: { fr: "Pass-the-hash bloqué : le hachage volé ne correspond à aucun autre poste.", en: "Pass-the-hash blocked: the stolen hash matches no other workstation.", es: "Pass-the-hash bloqueado: el hash robado no corresponde a ningún otro equipo.", pt: "Pass-the-hash bloqueado: o hash roubado não corresponde a nenhum outro posto.", de: "Pass-the-Hash blockiert: Der gestohlene Hash passt zu keinem anderen Rechner.", ru: "Pass-the-hash заблокирован: украденный хеш не подходит ни к одному другому компьютеру." }
+    },
+    noteSignPth: { fr: "La signature SMB n'arrête pas le pass-the-hash : l'attaquant possède le hachage, il peut calculer la clé de session et signer lui-même.", en: "SMB signing does not stop pass-the-hash: the attacker holds the hash, so they can compute the session key and sign themselves.", es: "La firma SMB no detiene el pass-the-hash: el atacante tiene el hash, puede calcular la clave de sesión y firmar él mismo.", pt: "A assinatura SMB não trava o pass-the-hash: o atacante tem o hash, pode calcular a chave de sessão e assinar ele próprio.", de: "SMB-Signierung stoppt Pass-the-Hash nicht: Der Angreifer hat den Hash, kann den Sitzungsschlüssel berechnen und selbst signieren.", ru: "Подпись SMB не останавливает pass-the-hash: у атакующего есть хеш, он может вычислить сеансовый ключ и подписать сам." },
+    noteOther: { fr: "Cette défense protège un autre service : chaque cible doit être protégée pour son propre protocole.", en: "This defense protects another service: each target must be protected for its own protocol.", es: "Esta defensa protege otro servicio: cada objetivo debe protegerse para su propio protocolo.", pt: "Esta defesa protege outro serviço: cada alvo tem de ser protegido para o seu próprio protocolo.", de: "Diese Abwehr schützt einen anderen Dienst: Jedes Ziel muss für sein eigenes Protokoll geschützt werden.", ru: "Эта защита относится к другому сервису: каждую цель нужно защищать для её собственного протокола." }
+  };
+  var NTLM_GUARD = { smb: "smb", ldap: "ldap", adcs: "epa" };
+  var NTLM_CHK = { smb: "sign", ldap: "bind", adcs: "epa" };
+  /* Renvoie { outcome: bad | warn | ok, res, log:[{k, m}] } ; d : défenses actives */
+  function ntlmRun(attack, d) {
+    d = d || {};
+    var log = [];
+    if (attack === "pth") {
+      log.push({ k: "steal", m: "dump" }, { k: "use", m: "reuse" });
+      if (d.laps) { log.push({ k: "check", m: "laps", stop: true }); return { outcome: "ok", res: "pthStop", log: log }; }
+      log.push({ k: "check", m: "same", hit: true });
+      return { outcome: "bad", res: "pthOk", log: log };
+    }
+    if (!NTLM_GUARD[attack]) return null;
+    log.push({ k: "lure", m: d.llmnr ? "coerce" : "poison", hit: !d.llmnr });
+    log.push({ k: "path", m: "relay" });
+    if (d[NTLM_GUARD[attack]]) { log.push({ k: "check", m: NTLM_CHK[attack], stop: true }); return { outcome: "ok", res: "relayStop", log: log }; }
+    log.push({ k: "check", m: "none", hit: true });
+    return d.llmnr ? { outcome: "warn", res: "relayWarn", log: log } : { outcome: "bad", res: "relayOk", log: log };
+  }
+  function ntlmsim(root) {
+    root.classList.add("ex-js");
+    var out = root.querySelector(".sqlsim__query");
+    var resEl = root.querySelector(".sqlsim__result");
+    var note = root.querySelector(".sqlsim__note");
+    var st = { attack: "smb", def: {} };
+    function render() {
+      var r = ntlmRun(st.attack, st.def), svc = NMSG.svc[st.attack];
+      var lines = r.log.map(function (l) {
+        var msg = l.k === "check" ? NMSG.chk[l.m] : NMSG[l.m];
+        var txt = LANGS.map(function (lg) { return '<span lang="' + lg + '">' + (msg[lg] || msg.en).split("{svc}").join(svc ? svc[lg] : "") + "</span>"; }).join("");
+        return T(NMSG.lbl[l.k]) + " : " + (l.stop ? '<span class="t-user">' + txt + "</span>" : l.hit ? '<span class="t-inj">' + txt + "</span>" : txt);
+      });
+      out.innerHTML = lines.join("<br>");
+      resEl.className = "sqlsim__result sqlsim__result--" + r.outcome;
+      var m = NMSG.res[r.res];
+      resEl.innerHTML = LANGS.map(function (lg) { return '<span lang="' + lg + '">' + m[lg].split("{svc}").join(svc ? svc[lg] : "") + "</span>"; }).join("");
+      var n = null;
+      if (st.attack === "pth" && st.def.smb && !st.def.laps) n = NMSG.noteSignPth;
+      else if (st.attack !== "pth" && r.outcome !== "ok" && ["smb", "ldap", "epa"].some(function (k) { return k !== NTLM_GUARD[st.attack] && st.def[k]; })) n = NMSG.noteOther;
+      note.innerHTML = n ? T(n) : "";
+      note.hidden = !n;
+    }
+    root.addEventListener("click", function (e) {
+      var b = e.target.closest("[data-attack], [data-def]");
+      if (!b || !root.contains(b)) return;
+      if (b.hasAttribute("data-attack")) {
+        st.attack = b.getAttribute("data-attack");
+        root.querySelectorAll("[data-attack]").forEach(function (x) { x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
+      } else {
+        var k = b.getAttribute("data-def");
+        st.def[k] = !st.def[k];
+        b.setAttribute("aria-pressed", st.def[k] ? "true" : "false");
+      }
+      render();
+    });
+    render();
+  }
+
   /* ------------------------------------------------------------ simulateur XSS / CSP */
   var XMSG = {
     escaped: { fr: "Les caractères spéciaux sont transformés en entités (<code>&amp;lt;</code>, <code>&amp;quot;</code>…) : le navigateur affiche ta saisie comme du texte et ne l'interprète jamais comme du HTML.", en: "Special characters are turned into entities (<code>&amp;lt;</code>, <code>&amp;quot;</code>…): the browser shows your input as text and never interprets it as HTML.", es: "Los caracteres especiales se convierten en entidades (<code>&amp;lt;</code>, <code>&amp;quot;</code>…): el navegador muestra tu entrada como texto y nunca la interpreta como HTML.", pt: "Os carateres especiais são transformados em entidades (<code>&amp;lt;</code>, <code>&amp;quot;</code>…): o navegador mostra a tua entrada como texto e nunca a interpreta como HTML.", de: "Sonderzeichen werden zu Entitäten (<code>&amp;lt;</code>, <code>&amp;quot;</code>…): Der Browser zeigt deine Eingabe als Text an und interpretiert sie nie als HTML.", ru: "Специальные символы превращаются в сущности (<code>&amp;lt;</code>, <code>&amp;quot;</code>…): браузер показывает твой ввод как текст и никогда не читает его как HTML." },
@@ -865,6 +953,7 @@
   }
 
   function init() {
+    document.querySelectorAll("[data-ntlmsim]").forEach(ntlmsim);
     document.querySelectorAll("[data-pwcalc]").forEach(pwcalc);
     document.querySelectorAll("[data-jwtsim]").forEach(jwtsim);
     document.querySelectorAll("[data-ssrfsim]").forEach(ssrfsim);
@@ -879,5 +968,5 @@
   else init();
 
   /* tests (Node) : module.exports si disponible */
-  if (typeof module !== "undefined") module.exports = { tokenize: tokenize, evaluate: evaluate, USERS: USERS, scanTags: scanTags, xssAnalyze: xssAnalyze, csrfEval: csrfEval, ssrfRun: ssrfRun, ssrfParse: ssrfParse, toIPv4: toIPv4, jwtVerify: jwtVerify, TOK: TOK, pwCrack: pwCrack, PW_RATE: PW_RATE };
+  if (typeof module !== "undefined") module.exports = { tokenize: tokenize, evaluate: evaluate, USERS: USERS, scanTags: scanTags, xssAnalyze: xssAnalyze, csrfEval: csrfEval, ssrfRun: ssrfRun, ssrfParse: ssrfParse, toIPv4: toIPv4, jwtVerify: jwtVerify, TOK: TOK, pwCrack: pwCrack, PW_RATE: PW_RATE, ntlmRun: ntlmRun, NMSG: NMSG };
 })();

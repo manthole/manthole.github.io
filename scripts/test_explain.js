@@ -245,6 +245,35 @@ ok("Hachage : monotonie, un algorithme plus lent ou un espace plus grand ne racc
   for (const a of algos) for (let i = 1; i < scens.length; i++) assert.ok(pc(a, scens[i]).one > pc(a, scens[i - 1]).one);
 });
 
+/* ---------------------------------------------------------------- relais NTLM / pass-the-hash */
+const DEFS = ["llmnr", "smb", "ldap", "epa", "laps"];
+const allDefs = () => { const out = []; for (let m = 0; m < 32; m++) { const d = {}; DEFS.forEach((k, i) => { d[k] = !!(m & (1 << i)); }); out.push(d); } return out; };
+ok("NTLM : sans défense, les trois relais et le pass-the-hash réussissent", () => {
+  for (const a of ["smb", "ldap", "adcs", "pth"]) assert.strictEqual(X.ntlmRun(a, {}).outcome, "bad", a);
+});
+ok("NTLM : chaque cible n'est protégée que par la défense de son protocole", () => {
+  const guard = { smb: "smb", ldap: "ldap", adcs: "epa", pth: "laps" };
+  for (const d of allDefs()) for (const a of Object.keys(guard)) {
+    const r = X.ntlmRun(a, d);
+    assert.strictEqual(r.outcome === "ok", d[guard[a]], a + JSON.stringify(d));
+  }
+});
+ok("NTLM : couper LLMNR seul ne fait que passer de « réussi » à « toujours exposé »", () => {
+  for (const a of ["smb", "ldap", "adcs"]) assert.strictEqual(X.ntlmRun(a, { llmnr: true }).outcome, "warn", a);
+  assert.strictEqual(X.ntlmRun("pth", { llmnr: true }).outcome, "bad");
+});
+ok("NTLM : la signature SMB n'arrête pas le pass-the-hash", () => {
+  assert.strictEqual(X.ntlmRun("pth", { smb: true, ldap: true, epa: true, llmnr: true }).outcome, "bad");
+});
+ok("NTLM : chaque message de journal et de résultat existe dans les 6 langues", () => {
+  for (const d of allDefs()) for (const a of ["smb", "ldap", "adcs", "pth"]) {
+    const r = X.ntlmRun(a, d);
+    for (const l of r.log) { const m = l.k === "check" ? X.NMSG.chk[l.m] : X.NMSG[l.m]; for (const lg of ["fr", "en", "es", "pt", "de", "ru"]) assert.ok(m && m[lg], l.m + lg); }
+    for (const lg of ["fr", "en", "es", "pt", "de", "ru"]) assert.ok(X.NMSG.res[r.res][lg]);
+  }
+  assert.strictEqual(X.ntlmRun("nope", {}), null);
+});
+
 /* ---------------------------------------------------------------- SQL (existant) */
 ok("SQL : contournement par commentaire", () => {
   const sql = "SELECT * FROM users WHERE username = 'admin'--' AND password = ''";
