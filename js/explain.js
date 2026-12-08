@@ -492,6 +492,97 @@
     render();
   }
 
+  /* ------------------------------------------------------------ simulateur OAuth 2.0 / PKCE
+     Modèle logique : attaque (intercept | redirect | inject) × défenses { pkce, exact, state, conf } (conf = client confidentiel). */
+  var OMSG = {
+    lbl: { get: { fr: "obtention", en: "obtaining", es: "obtención", pt: "obtenção", de: "Beschaffung", ru: "получение" }, use: { fr: "utilisation", en: "use", es: "uso", pt: "utilização", de: "Verwendung", ru: "использование" }, check: { fr: "contrôle", en: "check", es: "control", pt: "controlo", de: "Prüfung", ru: "проверка" } },
+    leakUrl: { fr: "le code passe dans une URL : un journal, l'historique, ou une autre appli enregistrée sur le même schéma le récupère", en: "the code travels in a URL: a log, the history, or another app registered on the same scheme picks it up", es: "el código viaja en una URL: un registro, el historial u otra app registrada con el mismo esquema lo recoge", pt: "o código viaja num URL: um registo, o histórico ou outra app registada no mesmo esquema apanha-o", de: "der Code steckt in einer URL: ein Log, der Verlauf oder eine andere App mit demselben Schema greift ihn ab", ru: "код передаётся в URL: его подхватывает журнал, история или другое приложение, зарегистрированное на ту же схему" },
+    craft: { fr: "l'attaquant envoie à la victime un lien /authorize avec <code>redirect_uri=https://app.example.evil.example/cb</code>", en: "the attacker sends the victim an /authorize link with <code>redirect_uri=https://app.example.evil.example/cb</code>", es: "el atacante envía a la víctima un enlace /authorize con <code>redirect_uri=https://app.example.evil.example/cb</code>", pt: "o atacante envia à vítima uma ligação /authorize com <code>redirect_uri=https://app.example.evil.example/cb</code>", de: "der Angreifer schickt dem Opfer einen /authorize-Link mit <code>redirect_uri=https://app.example.evil.example/cb</code>", ru: "атакующий отправляет жертве ссылку /authorize с <code>redirect_uri=https://app.example.evil.example/cb</code>" },
+    leakRedir: { fr: "la victime se connecte ; le serveur accepte l'adresse « qui commence pareil » et envoie le code chez l'attaquant", en: "the victim logs in; the server accepts the address that \"starts the same\" and sends the code to the attacker", es: "la víctima inicia sesión; el servidor acepta la dirección que «empieza igual» y envía el código al atacante", pt: "a vítima inicia sessão; o servidor aceita o endereço que «começa igual» e envia o código para o atacante", de: "das Opfer meldet sich an; der Server akzeptiert die Adresse, die „gleich anfängt“, und schickt den Code zum Angreifer", ru: "жертва входит; сервер принимает адрес, который «начинается так же», и отправляет код атакующему" },
+    own: { fr: "l'attaquant obtient un code pour son propre compte et fait ouvrir à la victime <code>https://app.example/cb?code=…</code>", en: "the attacker gets a code for their own account and makes the victim open <code>https://app.example/cb?code=…</code>", es: "el atacante obtiene un código para su propia cuenta y hace que la víctima abra <code>https://app.example/cb?code=…</code>", pt: "o atacante obtém um código para a sua própria conta e faz a vítima abrir <code>https://app.example/cb?code=…</code>", de: "der Angreifer holt sich einen Code für sein eigenes Konto und lässt das Opfer <code>https://app.example/cb?code=…</code> öffnen", ru: "атакующий получает код для своей учётной записи и заставляет жертву открыть <code>https://app.example/cb?code=…</code>" },
+    redeemPub: { fr: "client public, sans secret : l'attaquant échange lui-même le code au point /token", en: "public client, no secret: the attacker redeems the code at the /token endpoint themselves", es: "cliente público, sin secreto: el atacante canjea él mismo el código en /token", pt: "cliente público, sem segredo: o atacante troca ele próprio o código em /token", de: "öffentlicher Client ohne Geheimnis: Der Angreifer tauscht den Code selbst am /token-Endpunkt ein", ru: "публичный клиент без секрета: атакующий сам обменивает код в точке /token" },
+    redeemOwn: { fr: "client public : l'attaquant échange le code avec le code_verifier qu'il a lui-même choisi en lançant le flux", en: "public client: the attacker redeems the code with the code_verifier they chose themselves when starting the flow", es: "cliente público: el atacante canjea el código con el code_verifier que él mismo eligió al iniciar el flujo", pt: "cliente público: o atacante troca o código com o code_verifier que ele próprio escolheu ao iniciar o fluxo", de: "öffentlicher Client: Der Angreifer tauscht den Code mit dem code_verifier ein, den er beim Start des Ablaufs selbst gewählt hat", ru: "публичный клиент: атакующий обменивает код с code_verifier, который сам выбрал, запустив поток" },
+    inject: { fr: "le client exige son secret : l'attaquant injecte le code dans sa propre session sur l'application, qui l'échange pour lui", en: "the client requires its secret: the attacker injects the code into their own session on the application, which redeems it for them", es: "el cliente exige su secreto: el atacante inyecta el código en su propia sesión en la aplicación, que lo canjea por él", pt: "o cliente exige o seu segredo: o atacante injeta o código na sua própria sessão na aplicação, que o troca por ele", de: "der Client verlangt sein Geheimnis: Der Angreifer schleust den Code in seine eigene Sitzung bei der Anwendung ein, die ihn für ihn eintauscht", ru: "клиент требует свой секрет: атакующий внедряет код в свой сеанс в приложении, и оно обменивает его за него" },
+    victimUse: { fr: "le navigateur de la victime remet le code à l'application, qui l'échange", en: "the victim's browser hands the code to the application, which redeems it", es: "el navegador de la víctima entrega el código a la aplicación, que lo canjea", pt: "o navegador da vítima entrega o código à aplicação, que o troca", de: "der Browser des Opfers übergibt den Code der Anwendung, die ihn eintauscht", ru: "браузер жертвы передаёт код приложению, и оно его обменивает" },
+    chk: {
+      pkce: { fr: "PKCE : le serveur compare SHA-256(code_verifier) au code_challenge de la demande ; ils ne correspondent pas → invalid_grant", en: "PKCE: the server compares SHA-256(code_verifier) with the request's code_challenge; they do not match → invalid_grant", es: "PKCE: el servidor compara SHA-256(code_verifier) con el code_challenge de la solicitud; no coinciden → invalid_grant", pt: "PKCE: o servidor compara SHA-256(code_verifier) com o code_challenge do pedido; não correspondem → invalid_grant", de: "PKCE: Der Server vergleicht SHA-256(code_verifier) mit der code_challenge der Anfrage; sie passen nicht → invalid_grant", ru: "PKCE: сервер сравнивает SHA-256(code_verifier) с code_challenge запроса; они не совпадают → invalid_grant" },
+      exact: { fr: "redirect_uri différente, au caractère près, de celle enregistrée : le serveur refuse la demande", en: "redirect_uri differs, character for character, from the registered one: the server refuses the request", es: "redirect_uri distinta, carácter a carácter, de la registrada: el servidor rechaza la solicitud", pt: "redirect_uri diferente, carácter a carácter, da registada: o servidor recusa o pedido", de: "redirect_uri weicht Zeichen für Zeichen von der registrierten ab: Der Server lehnt die Anfrage ab", ru: "redirect_uri посимвольно отличается от зарегистрированного: сервер отклоняет запрос" },
+      state: { fr: "state absent ou différent de celui de la session de la victime : réponse rejetée", en: "state missing or different from the one in the victim's session: response rejected", es: "state ausente o distinto del de la sesión de la víctima: respuesta rechazada", pt: "state ausente ou diferente do da sessão da vítima: resposta rejeitada", de: "state fehlt oder weicht von dem der Opfersitzung ab: Antwort abgelehnt", ru: "state отсутствует или отличается от того, что в сеансе жертвы: ответ отклонён" },
+      pkceOwn: { fr: "PKCE : le code_verifier correspond… puisque c'est l'attaquant qui a fourni le code_challenge", en: "PKCE: the code_verifier matches… since the attacker supplied the code_challenge", es: "PKCE: el code_verifier coincide… porque fue el atacante quien aportó el code_challenge", pt: "PKCE: o code_verifier corresponde… porque foi o atacante quem forneceu o code_challenge", de: "PKCE: Der code_verifier passt… denn der Angreifer hat die code_challenge selbst geliefert", ru: "PKCE: code_verifier совпадает… ведь code_challenge предоставил сам атакующий" },
+      accept: { fr: "aucun contrôle ne s'y oppose : jetons délivrés", en: "no check objects: tokens issued", es: "ningún control lo impide: tokens emitidos", pt: "nenhum controlo se opõe: tokens emitidos", de: "keine Prüfung widerspricht: Tokens ausgestellt", ru: "ни одна проверка не мешает: токены выданы" }
+    },
+    res: {
+      tokens: { fr: "L'attaquant obtient les jetons d'accès de la victime : il agit en son nom sur l'API.", en: "The attacker obtains the victim's access tokens: they act on the API in the victim's name.", es: "El atacante obtiene los tokens de acceso de la víctima: actúa en su nombre en la API.", pt: "O atacante obtém os tokens de acesso da vítima: age em nome dela na API.", de: "Der Angreifer erhält die Zugriffstokens des Opfers: Er handelt in dessen Namen auf der API.", ru: "Атакующий получает токены доступа жертвы и действует от её имени в API." },
+      login: { fr: "La victime est connectée au compte de l'attaquant sans s'en rendre compte : ce qu'elle y enregistre (carte, documents) lui revient.", en: "The victim is logged into the attacker's account without noticing: what they save there (card, documents) goes to the attacker.", es: "La víctima queda conectada a la cuenta del atacante sin darse cuenta: lo que guarde allí (tarjeta, documentos) le llega al atacante.", pt: "A vítima fica ligada à conta do atacante sem dar por isso: o que lá guardar (cartão, documentos) vai para o atacante.", de: "Das Opfer ist unbemerkt im Konto des Angreifers angemeldet: Was es dort speichert (Karte, Dokumente), landet beim Angreifer.", ru: "Жертва незаметно вошла в учётную запись атакующего: всё, что она там сохранит (карта, документы), достанется ему." },
+      stop: { fr: "Attaque bloquée.", en: "Attack blocked.", es: "Ataque bloqueado.", pt: "Ataque bloqueado.", de: "Angriff blockiert.", ru: "Атака заблокирована." }
+    },
+    notePkceRedirect: { fr: "PKCE ne protège pas ici : c'est l'attaquant qui a démarré le flux et choisi le code_challenge. Seule la comparaison exacte de redirect_uri ferme cette porte.", en: "PKCE does not protect here: the attacker started the flow and chose the code_challenge. Only exact redirect_uri matching closes this door.", es: "PKCE no protege aquí: fue el atacante quien inició el flujo y eligió el code_challenge. Solo la comparación exacta de redirect_uri cierra esta puerta.", pt: "O PKCE não protege aqui: foi o atacante quem iniciou o fluxo e escolheu o code_challenge. Só a comparação exata de redirect_uri fecha esta porta.", de: "PKCE schützt hier nicht: Der Angreifer hat den Ablauf gestartet und die code_challenge gewählt. Nur der exakte Abgleich von redirect_uri schließt diese Tür.", ru: "PKCE здесь не помогает: поток запустил атакующий и сам выбрал code_challenge. Эту дверь закрывает только точное сравнение redirect_uri." },
+    noteState: { fr: "state protège contre la CSRF de connexion, pas contre un code volé : l'attaquant utilise son propre state.", en: "state protects against login CSRF, not against a stolen code: the attacker uses their own state.", es: "state protege contra la CSRF de inicio de sesión, no contra un código robado: el atacante usa su propio state.", pt: "O state protege contra a CSRF de início de sessão, não contra um código roubado: o atacante usa o seu próprio state.", de: "state schützt vor Login-CSRF, nicht vor einem gestohlenen Code: Der Angreifer nutzt seinen eigenen state.", ru: "state защищает от CSRF при входе, но не от украденного кода: атакующий использует свой state." },
+    noteConf: { fr: "Le secret du client n'empêche pas l'injection du code volé dans la session de l'attaquant : c'est PKCE qui lie le code à la session qui l'a demandé.", en: "The client secret does not prevent injecting the stolen code into the attacker's session: PKCE is what binds the code to the session that requested it.", es: "El secreto del cliente no impide inyectar el código robado en la sesión del atacante: es PKCE lo que liga el código a la sesión que lo pidió.", pt: "O segredo do cliente não impede a injeção do código roubado na sessão do atacante: é o PKCE que liga o código à sessão que o pediu.", de: "Das Client-Geheimnis verhindert nicht, dass der gestohlene Code in die Sitzung des Angreifers eingeschleust wird: Erst PKCE bindet den Code an die anfragende Sitzung.", ru: "Секрет клиента не мешает внедрить украденный код в сеанс атакующего: код к запросившему сеансу привязывает именно PKCE." }
+  };
+  /* Renvoie { outcome: bad | ok, res, log:[{k, m, stop?, hit?}] } */
+  function oauthRun(attack, d) {
+    d = d || {};
+    var log = [];
+    function stop(m) { log.push({ k: "check", m: m, stop: true }); return { outcome: "ok", res: "stop", log: log }; }
+    function win(res, m) { log.push({ k: "check", m: m || "accept", hit: true }); return { outcome: "bad", res: res, log: log }; }
+    if (attack === "intercept") {
+      log.push({ k: "get", m: "leakUrl", hit: true });
+      log.push({ k: "use", m: d.conf ? "inject" : "redeemPub" });
+      return d.pkce ? stop("pkce") : win("tokens");
+    }
+    if (attack === "redirect") {
+      log.push({ k: "get", m: "craft" });
+      if (d.exact) return stop("exact");
+      log.push({ k: "get", m: "leakRedir", hit: true });
+      if (!d.conf) { log.push({ k: "use", m: "redeemOwn" }); return win("tokens", d.pkce ? "pkceOwn" : "accept"); }
+      log.push({ k: "use", m: "inject" });
+      return d.pkce ? stop("pkce") : win("tokens");
+    }
+    if (attack === "inject") {
+      log.push({ k: "get", m: "own" }, { k: "use", m: "victimUse" });
+      if (d.state) return stop("state");
+      return d.pkce ? stop("pkce") : win("login");
+    }
+    return null;
+  }
+  function oauthsim(root) {
+    root.classList.add("ex-js");
+    var out = root.querySelector(".sqlsim__query");
+    var resEl = root.querySelector(".sqlsim__result");
+    var note = root.querySelector(".sqlsim__note");
+    var st = { attack: "intercept", def: {} };
+    function render() {
+      var r = oauthRun(st.attack, st.def);
+      out.innerHTML = r.log.map(function (l) {
+        var txt = T(l.k === "check" ? OMSG.chk[l.m] : OMSG[l.m]);
+        return T(OMSG.lbl[l.k]) + " : " + (l.stop ? '<span class="t-user">' + txt + "</span>" : l.hit ? '<span class="t-inj">' + txt + "</span>" : txt);
+      }).join("<br>");
+      resEl.className = "sqlsim__result sqlsim__result--" + r.outcome;
+      resEl.innerHTML = T(OMSG.res[r.res]);
+      var n = null, d = st.def;
+      if (st.attack === "redirect" && r.outcome === "bad" && d.pkce && !d.conf) n = OMSG.notePkceRedirect;
+      else if (st.attack !== "inject" && r.outcome === "bad" && d.conf) n = OMSG.noteConf;
+      else if (st.attack !== "inject" && r.outcome === "bad" && d.state) n = OMSG.noteState;
+      note.innerHTML = n ? T(n) : "";
+      note.hidden = !n;
+    }
+    root.addEventListener("click", function (e) {
+      var b = e.target.closest("[data-oattack], [data-odef]");
+      if (!b || !root.contains(b)) return;
+      if (b.hasAttribute("data-oattack")) {
+        st.attack = b.getAttribute("data-oattack");
+        root.querySelectorAll("[data-oattack]").forEach(function (x) { x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
+      } else {
+        var k = b.getAttribute("data-odef");
+        st.def[k] = !st.def[k];
+        b.setAttribute("aria-pressed", st.def[k] ? "true" : "false");
+      }
+      render();
+    });
+    render();
+  }
+
   /* ------------------------------------------------------------ simulateur XSS / CSP */
   var XMSG = {
     escaped: { fr: "Les caractères spéciaux sont transformés en entités (<code>&amp;lt;</code>, <code>&amp;quot;</code>…) : le navigateur affiche ta saisie comme du texte et ne l'interprète jamais comme du HTML.", en: "Special characters are turned into entities (<code>&amp;lt;</code>, <code>&amp;quot;</code>…): the browser shows your input as text and never interprets it as HTML.", es: "Los caracteres especiales se convierten en entidades (<code>&amp;lt;</code>, <code>&amp;quot;</code>…): el navegador muestra tu entrada como texto y nunca la interpreta como HTML.", pt: "Os carateres especiais são transformados em entidades (<code>&amp;lt;</code>, <code>&amp;quot;</code>…): o navegador mostra a tua entrada como texto e nunca a interpreta como HTML.", de: "Sonderzeichen werden zu Entitäten (<code>&amp;lt;</code>, <code>&amp;quot;</code>…): Der Browser zeigt deine Eingabe als Text an und interpretiert sie nie als HTML.", ru: "Специальные символы превращаются в сущности (<code>&amp;lt;</code>, <code>&amp;quot;</code>…): браузер показывает твой ввод как текст и никогда не читает его как HTML." },
@@ -953,6 +1044,7 @@
   }
 
   function init() {
+    document.querySelectorAll("[data-oauthsim]").forEach(oauthsim);
     document.querySelectorAll("[data-ntlmsim]").forEach(ntlmsim);
     document.querySelectorAll("[data-pwcalc]").forEach(pwcalc);
     document.querySelectorAll("[data-jwtsim]").forEach(jwtsim);
@@ -968,5 +1060,5 @@
   else init();
 
   /* tests (Node) : module.exports si disponible */
-  if (typeof module !== "undefined") module.exports = { tokenize: tokenize, evaluate: evaluate, USERS: USERS, scanTags: scanTags, xssAnalyze: xssAnalyze, csrfEval: csrfEval, ssrfRun: ssrfRun, ssrfParse: ssrfParse, toIPv4: toIPv4, jwtVerify: jwtVerify, TOK: TOK, pwCrack: pwCrack, PW_RATE: PW_RATE, ntlmRun: ntlmRun, NMSG: NMSG };
+  if (typeof module !== "undefined") module.exports = { tokenize: tokenize, evaluate: evaluate, USERS: USERS, scanTags: scanTags, xssAnalyze: xssAnalyze, csrfEval: csrfEval, ssrfRun: ssrfRun, ssrfParse: ssrfParse, toIPv4: toIPv4, jwtVerify: jwtVerify, TOK: TOK, pwCrack: pwCrack, PW_RATE: PW_RATE, ntlmRun: ntlmRun, NMSG: NMSG, oauthRun: oauthRun, OMSG: OMSG };
 })();

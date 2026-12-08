@@ -274,6 +274,36 @@ ok("NTLM : chaque message de journal et de résultat existe dans les 6 langues",
   assert.strictEqual(X.ntlmRun("nope", {}), null);
 });
 
+/* ---------------------------------------------------------------- OAuth 2.0 / PKCE */
+const ODEFS = ["pkce", "exact", "state", "conf"];
+const oCombos = () => { const out = []; for (let m = 0; m < 16; m++) { const d = {}; ODEFS.forEach((k, i) => { d[k] = !!(m & (1 << i)); }); out.push(d); } return out; };
+ok("OAuth : règles de blocage sur les 16 combinaisons (conformes à RFC 7636 / RFC 9700)", () => {
+  for (const d of oCombos()) {
+    assert.strictEqual(X.oauthRun("intercept", d).outcome === "ok", d.pkce, "intercept " + JSON.stringify(d));
+    assert.strictEqual(X.oauthRun("redirect", d).outcome === "ok", d.exact || (d.conf && d.pkce), "redirect " + JSON.stringify(d));
+    assert.strictEqual(X.oauthRun("inject", d).outcome === "ok", d.state || d.pkce, "inject " + JSON.stringify(d));
+  }
+});
+ok("OAuth : PKCE seul ne sauve pas un client public d'une redirect_uri laxiste", () => {
+  const r = X.oauthRun("redirect", { pkce: true });
+  assert.strictEqual(r.outcome, "bad");
+  assert.ok(r.log.some((l) => l.m === "pkceOwn"));
+});
+ok("OAuth : les quatre défenses ensemble bloquent tout ; aucune défense, tout réussit", () => {
+  for (const a of ["intercept", "redirect", "inject"]) {
+    assert.strictEqual(X.oauthRun(a, { pkce: true, exact: true, state: true, conf: true }).outcome, "ok", a);
+    assert.strictEqual(X.oauthRun(a, {}).outcome, "bad", a);
+  }
+  assert.strictEqual(X.oauthRun("nope", {}), null);
+});
+ok("OAuth : chaque message existe dans les 6 langues", () => {
+  for (const d of oCombos()) for (const a of ["intercept", "redirect", "inject"]) {
+    const r = X.oauthRun(a, d);
+    for (const l of r.log) { const m = l.k === "check" ? X.OMSG.chk[l.m] : X.OMSG[l.m]; for (const lg of ["fr", "en", "es", "pt", "de", "ru"]) assert.ok(m && m[lg], l.m + lg); }
+    for (const lg of ["fr", "en", "es", "pt", "de", "ru"]) assert.ok(X.OMSG.res[r.res][lg]);
+  }
+});
+
 /* ---------------------------------------------------------------- SQL (existant) */
 ok("SQL : contournement par commentaire", () => {
   const sql = "SELECT * FROM users WHERE username = 'admin'--' AND password = ''";

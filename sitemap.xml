@@ -94,4 +94,7 @@
   <url>
     <loc>https://manthole.github.io/explain/ntlm-relay/</loc>
   </url>
+  <url>
+    <loc>https://manthole.github.io/explain/oauth-pkce/</loc>
+  </url>
 </urlset>
