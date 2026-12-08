@@ -2188,6 +2188,8 @@
 :root .dmarcsim [data-dpol="quarantine"][aria-pressed="true"] { --k: var(--c-gold); }
 :root .dmarcsim :is([data-dpol="absent"], [data-dpol="none"])[aria-pressed="true"] { --k: var(--c-orange); }
 :root .dmarcsim .ex-seg button:disabled { opacity: 0.55; cursor: not-allowed; }
+:root .arpsim [data-traffic][aria-pressed="true"] { --k: var(--c-sky); }
+:root .arpsim [data-adef][aria-pressed="true"] { --k: var(--c-green); }
 :root .sqlsim__form { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px 14px; margin: 0 0 10px; }
 :root .sqlsim__form label { display: flex; flex-direction: column; gap: 4px; font-family: var(--mono); font-size: 0.75rem; color: var(--muted); }
 :root .sqlsim__form input {

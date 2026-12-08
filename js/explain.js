@@ -805,6 +805,73 @@
     render();
   }
 
+  /* ------------------------------------------------------------ simulateur ARP spoofing / homme du milieu
+     traffic : http | nohsts | hsts | clickthrough ; d : { dai, static, ids } */
+  function arpRun(traffic, d) {
+    d = d || {};
+    if (["http", "nohsts", "hsts", "clickthrough"].indexOf(traffic) < 0) return null;
+    var poisoned = !(d.dai || d["static"]);
+    var r = { poisoned: poisoned, detected: poisoned && !!d.ids, blockedBy: d.dai ? "dai" : d["static"] ? "static" : null };
+    if (!poisoned) { r.outcome = "ok"; r.res = "direct"; return r; }
+    r.res = traffic;
+    r.outcome = traffic === "hsts" ? "ok" : "bad";
+    return r;
+  }
+  var AMSG = {
+    table: { fr: "table ARP de la victime : 192.168.1.1 → {mac}", en: "victim's ARP table: 192.168.1.1 → {mac}", es: "tabla ARP de la víctima: 192.168.1.1 → {mac}", pt: "tabela ARP da vítima: 192.168.1.1 → {mac}", de: "ARP-Tabelle des Opfers: 192.168.1.1 → {mac}", ru: "ARP-таблица жертвы: 192.168.1.1 → {mac}" },
+    gw: { fr: "passerelle (02:00:00:00:00:01)", en: "gateway (02:00:00:00:00:01)", es: "puerta de enlace (02:00:00:00:00:01)", pt: "gateway (02:00:00:00:00:01)", de: "Gateway (02:00:00:00:00:01)", ru: "шлюз (02:00:00:00:00:01)" },
+    att: { fr: "attaquant (02:00:00:00:00:66)", en: "attacker (02:00:00:00:00:66)", es: "atacante (02:00:00:00:00:66)", pt: "atacante (02:00:00:00:00:66)", de: "Angreifer (02:00:00:00:00:66)", ru: "атакующий (02:00:00:00:00:66)" },
+    dai: { fr: "le commutateur compare la réponse ARP à la table DHCP : l'adresse 192.168.1.1 n'appartient pas à ce port, paquet jeté", en: "the switch compares the ARP reply with the DHCP table: 192.168.1.1 does not belong to this port, packet dropped", es: "el conmutador compara la respuesta ARP con la tabla DHCP: 192.168.1.1 no pertenece a este puerto, paquete descartado", pt: "o comutador compara a resposta ARP com a tabela DHCP: 192.168.1.1 não pertence a esta porta, pacote descartado", de: "der Switch vergleicht die ARP-Antwort mit der DHCP-Tabelle: 192.168.1.1 gehört nicht zu diesem Port, Paket verworfen", ru: "коммутатор сверяет ARP-ответ с таблицей DHCP: 192.168.1.1 не принадлежит этому порту, пакет отброшен" },
+    "static": { fr: "entrée ARP statique pour la passerelle : la réponse de l'attaquant est ignorée", en: "static ARP entry for the gateway: the attacker's reply is ignored", es: "entrada ARP estática para la puerta de enlace: la respuesta del atacante se ignora", pt: "entrada ARP estática para o gateway: a resposta do atacante é ignorada", de: "statischer ARP-Eintrag für das Gateway: Die Antwort des Angreifers wird ignoriert", ru: "статическая ARP-запись для шлюза: ответ атакующего игнорируется" },
+    forged: { fr: "réponses ARP gratuites répétées : « 192.168.1.1 est à 02:00:00:00:00:66 »", en: "repeated gratuitous ARP replies: \"192.168.1.1 is at 02:00:00:00:00:66\"", es: "respuestas ARP gratuitas repetidas: «192.168.1.1 está en 02:00:00:00:00:66»", pt: "respostas ARP gratuitas repetidas: «192.168.1.1 está em 02:00:00:00:00:66»", de: "wiederholte Gratuitous-ARP-Antworten: „192.168.1.1 ist bei 02:00:00:00:00:66“", ru: "повторяющиеся самопроизвольные ARP-ответы: «192.168.1.1 находится по 02:00:00:00:00:66»" },
+    ids: { fr: "alerte de la sonde : la passerelle a changé d'adresse MAC, une MAC répond pour plusieurs IP", en: "sensor alert: the gateway changed MAC address, one MAC answers for several IPs", es: "alerta de la sonda: la puerta de enlace cambió de MAC, una MAC responde por varias IP", pt: "alerta da sonda: o gateway mudou de endereço MAC, uma MAC responde por vários IP", de: "Sensor-Alarm: Das Gateway hat die MAC gewechselt, eine MAC antwortet für mehrere IPs", ru: "тревога датчика: шлюз сменил MAC-адрес, один MAC отвечает за несколько IP" },
+    lbl: { atk: { fr: "attaque", en: "attack", es: "ataque", pt: "ataque", de: "Angriff", ru: "атака" }, net: { fr: "réseau", en: "network", es: "red", pt: "rede", de: "Netz", ru: "сеть" }, det: { fr: "détection", en: "detection", es: "detección", pt: "deteção", de: "Erkennung", ru: "обнаружение" }, flow: { fr: "trafic", en: "traffic", es: "tráfico", pt: "tráfego", de: "Verkehr", ru: "трафик" } },
+    flow: {
+      direct: { fr: "victime → passerelle, en direct", en: "victim → gateway, directly", es: "víctima → puerta de enlace, directo", pt: "vítima → gateway, diretamente", de: "Opfer → Gateway, direkt", ru: "жертва → шлюз напрямую" },
+      mitm: { fr: "victime → attaquant → passerelle (relais transparent)", en: "victim → attacker → gateway (transparent relay)", es: "víctima → atacante → puerta de enlace (relé transparente)", pt: "vítima → atacante → gateway (retransmissão transparente)", de: "Opfer → Angreifer → Gateway (transparentes Relay)", ru: "жертва → атакующий → шлюз (прозрачный ретранслятор)" }
+    },
+    res: {
+      direct: { fr: "L'empoisonnement échoue : le trafic va directement à la passerelle.", en: "The poisoning fails: traffic goes straight to the gateway.", es: "El envenenamiento falla: el tráfico va directo a la puerta de enlace.", pt: "O envenenamento falha: o tráfego vai diretamente para o gateway.", de: "Die Vergiftung scheitert: Der Verkehr geht direkt zum Gateway.", ru: "Отравление не удалось: трафик идёт прямо на шлюз." },
+      http: { fr: "En HTTP, l'attaquant lit l'identifiant et le mot de passe en clair, et peut modifier les pages.", en: "Over HTTP, the attacker reads the username and password in clear text, and can modify pages.", es: "En HTTP, el atacante lee el usuario y la contraseña en claro y puede modificar las páginas.", pt: "Em HTTP, o atacante lê o utilizador e a palavra-passe em claro e pode modificar as páginas.", de: "Über HTTP liest der Angreifer Benutzername und Passwort im Klartext und kann Seiten verändern.", ru: "По HTTP атакующий читает логин и пароль открытым текстом и может изменять страницы." },
+      nohsts: { fr: "La victime tape <code>banque.example</code> : la première requête part en HTTP. L'attaquant la garde en HTTP et parle lui-même en HTTPS au site (« SSL stripping »).", en: "The victim types <code>banque.example</code>: the first request goes out over HTTP. The attacker keeps the victim on HTTP and speaks HTTPS to the site themselves (\"SSL stripping\").", es: "La víctima escribe <code>banque.example</code>: la primera petición sale en HTTP. El atacante la mantiene en HTTP y habla él mismo en HTTPS con el sitio («SSL stripping»).", pt: "A vítima escreve <code>banque.example</code>: o primeiro pedido sai em HTTP. O atacante mantém-na em HTTP e fala ele próprio em HTTPS com o site («SSL stripping»).", de: "Das Opfer tippt <code>banque.example</code>: Die erste Anfrage geht per HTTP raus. Der Angreifer hält es auf HTTP und spricht selbst HTTPS mit der Website („SSL-Stripping“).", ru: "Жертва вводит <code>banque.example</code>: первый запрос уходит по HTTP. Атакующий оставляет её на HTTP, а сам общается с сайтом по HTTPS («SSL stripping»)." },
+      hsts: { fr: "HSTS force le HTTPS dès la première requête et le certificat de l'attaquant est refusé : il voit à qui tu parles et peut couper, mais ne lit ni ne modifie rien.", en: "HSTS forces HTTPS from the first request and the attacker's certificate is refused: they see who you talk to and can cut the line, but read and modify nothing.", es: "HSTS fuerza HTTPS desde la primera petición y el certificado del atacante se rechaza: ve con quién hablas y puede cortar, pero no lee ni modifica nada.", pt: "O HSTS força o HTTPS desde o primeiro pedido e o certificado do atacante é recusado: vê com quem falas e pode cortar, mas não lê nem modifica nada.", de: "HSTS erzwingt HTTPS ab der ersten Anfrage, und das Zertifikat des Angreifers wird abgelehnt: Er sieht, mit wem du sprichst, und kann trennen, aber nichts lesen oder ändern.", ru: "HSTS включает HTTPS с первого запроса, а сертификат атакующего отвергается: он видит, с кем ты общаешься, и может оборвать связь, но ничего не читает и не меняет." },
+      clickthrough: { fr: "Le navigateur affiche un avertissement de certificat ; en cliquant « continuer », la victime accepte le certificat de l'attaquant, qui déchiffre tout.", en: "The browser shows a certificate warning; by clicking \"continue\", the victim accepts the attacker's certificate, who then decrypts everything.", es: "El navegador muestra una advertencia de certificado; al pulsar «continuar», la víctima acepta el certificado del atacante, que lo descifra todo.", pt: "O navegador mostra um aviso de certificado; ao clicar «continuar», a vítima aceita o certificado do atacante, que decifra tudo.", de: "Der Browser zeigt eine Zertifikatswarnung; mit Klick auf „Weiter“ akzeptiert das Opfer das Zertifikat des Angreifers, der alles entschlüsselt.", ru: "Браузер показывает предупреждение о сертификате; нажав «продолжить», жертва принимает сертификат атакующего, и тот всё расшифровывает." }
+    }
+  };
+  function arpsim(root) {
+    root.classList.add("ex-js");
+    var out = root.querySelector(".sqlsim__query");
+    var resEl = root.querySelector(".sqlsim__result");
+    var st = { traffic: "http", d: {} };
+    function sub(msg, mac) { return LANGS.map(function (l) { return '<span lang="' + l + '">' + msg[l].replace("{mac}", mac[l]) + "</span>"; }).join(""); }
+    function render() {
+      var r = arpRun(st.traffic, st.d);
+      var lines = [T(AMSG.lbl.atk) + " : " + T(AMSG.forged)];
+      if (r.blockedBy) lines.push(T(AMSG.lbl.net) + " : " + '<span class="t-user">' + T(AMSG[r.blockedBy]) + "</span>");
+      var tbl = sub(AMSG.table, r.poisoned ? AMSG.att : AMSG.gw);
+      lines.push(r.poisoned ? '<span class="t-inj">' + tbl + "</span>" : tbl);
+      if (r.detected) lines.push(T(AMSG.lbl.det) + " : " + '<span class="t-user">' + T(AMSG.ids) + "</span>");
+      lines.push(T(AMSG.lbl.flow) + " : " + T(AMSG.flow[r.poisoned ? "mitm" : "direct"]));
+      out.innerHTML = lines.join("<br>");
+      resEl.className = "sqlsim__result sqlsim__result--" + r.outcome;
+      resEl.innerHTML = T(AMSG.res[r.res]);
+    }
+    root.addEventListener("click", function (e) {
+      var b = e.target.closest("[data-traffic], [data-adef]");
+      if (!b || !root.contains(b)) return;
+      if (b.hasAttribute("data-traffic")) {
+        st.traffic = b.getAttribute("data-traffic");
+        root.querySelectorAll("[data-traffic]").forEach(function (x) { x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
+      } else {
+        var k = b.getAttribute("data-adef");
+        st.d[k] = !st.d[k];
+        b.setAttribute("aria-pressed", st.d[k] ? "true" : "false");
+      }
+      render();
+    });
+    render();
+  }
+
   /* ------------------------------------------------------------ simulateur XSS / CSP */
   var XMSG = {
     escaped: { fr: "Les caractères spéciaux sont transformés en entités (<code>&amp;lt;</code>, <code>&amp;quot;</code>…) : le navigateur affiche ta saisie comme du texte et ne l'interprète jamais comme du HTML.", en: "Special characters are turned into entities (<code>&amp;lt;</code>, <code>&amp;quot;</code>…): the browser shows your input as text and never interprets it as HTML.", es: "Los caracteres especiales se convierten en entidades (<code>&amp;lt;</code>, <code>&amp;quot;</code>…): el navegador muestra tu entrada como texto y nunca la interpreta como HTML.", pt: "Os carateres especiais são transformados em entidades (<code>&amp;lt;</code>, <code>&amp;quot;</code>…): o navegador mostra a tua entrada como texto e nunca a interpreta como HTML.", de: "Sonderzeichen werden zu Entitäten (<code>&amp;lt;</code>, <code>&amp;quot;</code>…): Der Browser zeigt deine Eingabe als Text an und interpretiert sie nie als HTML.", ru: "Специальные символы превращаются в сущности (<code>&amp;lt;</code>, <code>&amp;quot;</code>…): браузер показывает твой ввод как текст и никогда не читает его как HTML." },
@@ -1266,6 +1333,7 @@
   }
 
   function init() {
+    document.querySelectorAll("[data-arpsim]").forEach(arpsim);
     document.querySelectorAll("[data-dnscalc]").forEach(dnscalc);
     document.querySelectorAll("[data-dmarcsim]").forEach(dmarcsim);
     document.querySelectorAll("[data-gtsim]").forEach(gtsim);
@@ -1285,5 +1353,5 @@
   else init();
 
   /* tests (Node) : module.exports si disponible */
-  if (typeof module !== "undefined") module.exports = { tokenize: tokenize, evaluate: evaluate, USERS: USERS, scanTags: scanTags, xssAnalyze: xssAnalyze, csrfEval: csrfEval, ssrfRun: ssrfRun, ssrfParse: ssrfParse, toIPv4: toIPv4, jwtVerify: jwtVerify, TOK: TOK, pwCrack: pwCrack, PW_RATE: PW_RATE, ntlmRun: ntlmRun, NMSG: NMSG, oauthRun: oauthRun, OMSG: OMSG, gtRun: gtRun, dmarcRun: dmarcRun, dnsPoison: dnsPoison };
+  if (typeof module !== "undefined") module.exports = { tokenize: tokenize, evaluate: evaluate, USERS: USERS, scanTags: scanTags, xssAnalyze: xssAnalyze, csrfEval: csrfEval, ssrfRun: ssrfRun, ssrfParse: ssrfParse, toIPv4: toIPv4, jwtVerify: jwtVerify, TOK: TOK, pwCrack: pwCrack, PW_RATE: PW_RATE, ntlmRun: ntlmRun, NMSG: NMSG, oauthRun: oauthRun, OMSG: OMSG, gtRun: gtRun, dmarcRun: dmarcRun, dnsPoison: dnsPoison, arpRun: arpRun, AMSG: AMSG };
 })();

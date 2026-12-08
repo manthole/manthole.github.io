@@ -370,6 +370,25 @@ ok("DNS : DNSSEC validé rend l'empoisonnement impossible dans toutes les combin
   }
 });
 
+/* ---------------------------------------------------------------- ARP spoofing */
+const TRAF = ["http", "nohsts", "hsts", "clickthrough"];
+ok("ARP : DAI ou ARP statique empêchent l'empoisonnement pour tout trafic", () => {
+  for (const t of TRAF) for (const ids of [false, true]) {
+    assert.strictEqual(X.arpRun(t, { dai: true, ids }).outcome, "ok");
+    assert.strictEqual(X.arpRun(t, { static: true, ids }).res, "direct");
+  }
+});
+ok("ARP : empoisonné, seul HTTPS + HSTS sans clic sur l'avertissement protège le contenu", () => {
+  for (const t of TRAF) assert.strictEqual(X.arpRun(t, {}).outcome, t === "hsts" ? "ok" : "bad", t);
+});
+ok("ARP : la détection signale sans bloquer", () => {
+  const r = X.arpRun("http", { ids: true });
+  assert.ok(r.detected && r.poisoned && r.outcome === "bad");
+  assert.strictEqual(X.arpRun("http", { dai: true, ids: true }).detected, false);
+  assert.strictEqual(X.arpRun("ftp", {}), null);
+  for (const t of TRAF) for (const lg of ["fr", "en", "es", "pt", "de", "ru"]) assert.ok(X.AMSG.res[t][lg]);
+});
+
 /* ---------------------------------------------------------------- SQL (existant) */
 ok("SQL : contournement par commentaire", () => {
   const sql = "SELECT * FROM users WHERE username = 'admin'--' AND password = ''";
