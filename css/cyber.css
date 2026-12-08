@@ -2232,6 +2232,11 @@
 :root .kcalc[data-level="ok"] { --r: var(--c-green); }
 :root .kcalc__label { margin: 0 0 6px; font-family: var(--mono); font-size: 0.75rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
 :root .kcalc__out { margin: 4px 0 0; padding: 14px 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); }
+:root .pwcalc__rate { margin: 0 0 10px; font-family: var(--mono); font-size: 0.75rem; color: var(--muted); }
+:root .pwcalc .kcalc__label { margin: 0 0 2px; }
+:root .pwcalc__all { margin: 10px 0 0; font-family: var(--mono); font-size: 0.85rem; color: var(--text); }
+:root .pwcalc .ex-seg button:disabled { opacity: 0.55; cursor: not-allowed; }
+:root .pwcalc .sqlsim__note { margin: 12px 0 0; }
 :root .kcalc__time { display: block; font-family: var(--mono); font-size: 1.35rem; font-weight: 700; color: var(--r); transition: color 0.3s; }
 :root .kcalc__bar { position: relative; height: 8px; margin: 10px 0; border-radius: 99px; background: var(--border); overflow: hidden; }
 :root .kcalc__bar span { position: absolute; inset: 0 auto 0 0; width: 3%; border-radius: inherit; background: linear-gradient(90deg, var(--c-red), var(--c-gold) 55%, var(--c-green)); background-size: 1000px 100%; box-shadow: 0 0 10px var(--r); transition: width 0.6s cubic-bezier(0.16, 1, 0.3, 1); }

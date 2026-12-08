@@ -211,6 +211,40 @@ ok("JWT : invariant, en mode imposé seul RS256 + signature de l'émetteur passe
   }
 });
 
+/* ---------------------------------------------------------------- hachage des mots de passe */
+const pc = (a, s, salt) => X.pwCrack(a, s, salt);
+ok("Hachage : vitesses dérivées des mesures (bcrypt coût 10 = mesure coût 5 / 32, coût 12 = coût 10 / 4)", () => {
+  assert.ok(Math.abs(X.PW_RATE.bcrypt10 - 5750) < 1);
+  assert.ok(Math.abs(X.PW_RATE.bcrypt10 / X.PW_RATE.bcrypt12 - 4) < 1e-9);
+  assert.ok(Math.abs(X.PW_RATE.pbkdf2 - 14761.4) < 1);
+  for (const k of ["md5", "sha1", "ntlm", "sha256"]) assert.ok(X.PW_RATE[k] > 1e9 && X.PW_RATE.pbkdf2 < 1e5 && X.PW_RATE.bcrypt10 < 1e5, k);
+});
+ok("Hachage : sel imposé (NTLM sans, bcrypt/PBKDF2 avec), au choix ailleurs", () => {
+  assert.strictEqual(pc("ntlm", "human", true).salted, false);
+  for (const a of ["pbkdf2", "bcrypt10", "bcrypt12"]) assert.strictEqual(pc(a, "human", false).salted, true, a);
+  assert.strictEqual(pc("md5", "human", true).salted, true);
+  assert.strictEqual(pc("md5", "human", false).salted, false);
+});
+ok("Hachage : sans sel la base entière coûte un balayage, avec sel × 1 million", () => {
+  const a = pc("md5", "r8", false), b = pc("md5", "r8", true);
+  assert.ok(Math.abs(a.all / (2 * a.one) - 1) < 1e-9);
+  assert.ok(Math.abs(b.all / a.all - 1e6) < 1e-3);
+});
+ok("Hachage : verdicts attendus", () => {
+  assert.strictEqual(pc("md5", "human").level, "bad");       // ≈ 3 s
+  assert.strictEqual(pc("md5", "r8").level, "bad");          // ≈ 5,6 h
+  assert.strictEqual(pc("md5", "r12").level, "ok");
+  assert.strictEqual(pc("bcrypt10", "top").level, "bad");    // liste courante : un hachage lent ne sauve pas
+  assert.strictEqual(pc("bcrypt10", "human").level, "warn"); // ≈ 2,8 ans
+  assert.strictEqual(pc("bcrypt10", "r8").level, "ok");
+  assert.strictEqual(pc("nope", "r8"), null);
+});
+ok("Hachage : monotonie, un algorithme plus lent ou un espace plus grand ne raccourcit jamais le temps", () => {
+  const algos = Object.keys(X.PW_RATE).sort((x, y) => X.PW_RATE[y] - X.PW_RATE[x]), scens = ["top", "human", "r8", "r12"];
+  for (const s of scens) for (let i = 1; i < algos.length; i++) assert.ok(pc(algos[i], s, true).one >= pc(algos[i - 1], s, true).one);
+  for (const a of algos) for (let i = 1; i < scens.length; i++) assert.ok(pc(a, scens[i]).one > pc(a, scens[i - 1]).one);
+});
+
 /* ---------------------------------------------------------------- SQL (existant) */
 ok("SQL : contournement par commentaire", () => {
   const sql = "SELECT * FROM users WHERE username = 'admin'--' AND password = ''";

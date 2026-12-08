@@ -325,6 +325,85 @@
     render();
   }
 
+  /* ------------------------------------------------------------ calculateur de hachage des mots de passe
+     Vitesses mesurées par hashcat 6.2.6 sur une RTX 4090 (gist Chick3nman). bcrypt : mesure au coût 5 (32 itérations),
+     chaque +1 de coût double le travail. PBKDF2-HMAC-SHA256 : mesure à 999 itérations, ramenée à 600 000 (OWASP). */
+  var PW_RATE = {
+    md5: 164.1e9, sha1: 50.6387e9, ntlm: 288.5e9, sha256: 21.9755e9,
+    pbkdf2: 8865.7e3 * 999 / 600000, bcrypt10: 184.0e3 * 32 / 1024, bcrypt12: 184.0e3 * 32 / 4096
+  };
+  var PW_SPACE = { top: 1e7, human: 1e12, r8: Math.pow(95, 8), r12: Math.pow(95, 12) };
+  var PW_ACCOUNTS = 1e6;
+  /* sel : imposé (absent pour NTLM, intégré pour bcrypt et PBKDF2), au choix pour les hachages rapides génériques */
+  function pwSalted(algo, want) {
+    if (algo === "ntlm") return false;
+    if (algo === "pbkdf2" || algo === "bcrypt10" || algo === "bcrypt12") return true;
+    return !!want;
+  }
+  /* one : temps moyen pour un compte (moitié de l'espace) ; all : tous les candidats contre toute la base */
+  function pwCrack(algo, scen, wantSalt) {
+    var rate = PW_RATE[algo], space = PW_SPACE[scen];
+    if (!rate || !space) return null;
+    var salted = pwSalted(algo, wantSalt);
+    var one = space / 2 / rate, all = (salted ? PW_ACCOUNTS : 1) * space / rate;
+    var year = 31557600;
+    return { one: one, all: all, salted: salted, level: one < 86400 ? "bad" : one < 100 * year ? "warn" : "ok", rate: rate };
+  }
+  var PMSG = {
+    rate: { fr: "Vitesse d'une carte graphique : {r} essais par seconde", en: "One graphics card's speed: {r} guesses per second", es: "Velocidad de una tarjeta gráfica: {r} intentos por segundo", pt: "Velocidade de uma placa gráfica: {r} tentativas por segundo", de: "Tempo einer Grafikkarte: {r} Versuche pro Sekunde", ru: "Скорость одной видеокарты: попыток в секунду — {r}" },
+    all: { fr: "Toute la base, 1 million de comptes", en: "The whole database, 1 million accounts", es: "Toda la base, 1 millón de cuentas", pt: "Toda a base, 1 milhão de contas", de: "Die ganze Datenbank, 1 Million Konten", ru: "Вся база, 1 млн учётных записей" },
+    noSalt: { fr: "Sans sel, un seul calcul par candidat teste tous les comptes à la fois : la base entière ne coûte pas plus cher qu'un compte. Deux comptes au même mot de passe ont aussi la même empreinte, et des tables précalculées existent pour ces hachages.", en: "Without salt, one computation per candidate tests every account at once: the whole database costs no more than one account. Two accounts with the same password also share the same hash, and precomputed tables exist for these hashes.", es: "Sin sal, un solo cálculo por candidato prueba todas las cuentas a la vez: la base entera no cuesta más que una cuenta. Dos cuentas con la misma contraseña tienen además la misma huella, y existen tablas precalculadas para estos hashes.", pt: "Sem sal, um único cálculo por candidato testa todas as contas ao mesmo tempo: a base inteira não custa mais do que uma conta. Duas contas com a mesma palavra-passe têm também a mesma impressão, e existem tabelas pré-calculadas para estes hashes.", de: "Ohne Salt prüft eine Berechnung pro Kandidat alle Konten auf einmal: Die ganze Datenbank kostet nicht mehr als ein Konto. Zwei Konten mit demselben Passwort haben zudem denselben Hash, und für diese Hashes gibt es vorberechnete Tabellen.", ru: "Без соли одно вычисление на кандидата проверяет сразу все учётные записи: вся база стоит не дороже одной. У двух записей с одинаковым паролем ещё и одинаковый хеш, а для таких хешей существуют заранее вычисленные таблицы." },
+    ntlm: { fr: "NTLM n'a pas de sel et c'est un hachage rapide. En plus, dans un réseau Windows, l'empreinte suffit à s'authentifier sans connaître le mot de passe : c'est le pass-the-hash.", en: "NTLM has no salt and is a fast hash. Moreover, on a Windows network, the hash alone is enough to authenticate without knowing the password: that is pass-the-hash.", es: "NTLM no tiene sal y es un hash rápido. Además, en una red Windows, la huella basta para autenticarse sin conocer la contraseña: es el pass-the-hash.", pt: "O NTLM não tem sal e é um hash rápido. Além disso, numa rede Windows, a impressão basta para se autenticar sem conhecer a palavra-passe: é o pass-the-hash.", de: "NTLM hat kein Salt und ist ein schneller Hash. Zudem genügt im Windows-Netz der Hash allein zur Anmeldung, ohne das Passwort zu kennen: Das ist Pass-the-Hash.", ru: "У NTLM нет соли, и это быстрый хеш. Более того, в сети Windows для входа хватает самого хеша, пароль знать не нужно: это pass-the-hash." },
+    builtin: { fr: "Le sel est intégré au format : un sel aléatoire différent pour chaque compte, stocké avec l'empreinte. Chaque compte doit être attaqué séparément.", en: "The salt is built into the format: a different random salt for each account, stored with the hash. Each account must be attacked separately.", es: "La sal está integrada en el formato: una sal aleatoria distinta para cada cuenta, guardada con la huella. Cada cuenta debe atacarse por separado.", pt: "O sal está integrado no formato: um sal aleatório diferente para cada conta, guardado com a impressão. Cada conta tem de ser atacada separadamente.", de: "Das Salt ist ins Format eingebaut: ein anderes zufälliges Salt für jedes Konto, mit dem Hash gespeichert. Jedes Konto muss einzeln angegriffen werden.", ru: "Соль встроена в формат: для каждой учётной записи своя случайная соль, хранится вместе с хешем. Каждую запись приходится атаковать отдельно." },
+    weak: { fr: "Un hachage lent ne sauve pas un mot de passe de la liste des plus courants : il faut aussi refuser ces mots de passe à l'inscription.", en: "A slow hash does not save a password from the most-common list: such passwords must also be refused at sign-up.", es: "Un hash lento no salva una contraseña de la lista de las más comunes: también hay que rechazarlas en el registro.", pt: "Um hash lento não salva uma palavra-passe da lista das mais comuns: também é preciso recusá-las no registo.", de: "Ein langsamer Hash rettet kein Passwort aus der Liste der häufigsten: Solche Passwörter müssen auch bei der Registrierung abgelehnt werden.", ru: "Медленный хеш не спасёт пароль из списка самых распространённых: такие пароли надо ещё и запрещать при регистрации." }
+  };
+  function pwcalc(root) {
+    root.classList.add("ex-js");
+    var st = { algo: "md5", scen: "human", salt: "no" };
+    var oneEl = root.querySelector(".kcalc__time");
+    var allEl = root.querySelector(".pwcalc__all");
+    var rateEl = root.querySelector(".pwcalc__rate");
+    var bar = root.querySelector(".kcalc__bar span");
+    var verdict = root.querySelector(".kcalc__verdict");
+    var note = root.querySelector(".sqlsim__note");
+    var saltBtns = root.querySelectorAll("[data-salt]");
+    function render() {
+      var r = pwCrack(st.algo, st.scen, st.salt === "yes");
+      saltBtns.forEach(function (x) {
+        var fixed = st.algo === "ntlm" || st.algo === "pbkdf2" || st.algo.indexOf("bcrypt") === 0;
+        x.disabled = fixed;
+        x.setAttribute("aria-pressed", (x.getAttribute("data-salt") === "yes") === r.salted ? "true" : "false");
+      });
+      rateEl.innerHTML = LANGS.map(function (l) {
+        var n = r.rate >= 1e9 ? (r.rate / 1e9).toLocaleString(LOCALES[l], { maximumFractionDigits: 1 }) + " × 10<sup>9</sup>" : Math.round(r.rate).toLocaleString(LOCALES[l]);
+        return '<span lang="' + l + '">' + PMSG.rate[l].replace("{r}", n) + "</span>";
+      }).join("");
+      oneEl.innerHTML = duration(r.one);
+      allEl.innerHTML = T(PMSG.all) + " : " + duration(r.all);
+      var frac = Math.max(0.03, Math.min(1, (Math.log10(Math.max(r.one, 1)) + 1) / 22));
+      bar.style.width = (frac * 100).toFixed(1) + "%";
+      root.setAttribute("data-level", r.level);
+      verdict.innerHTML = T(VERDICT_PW[r.level]);
+      var n = st.algo === "ntlm" ? PMSG.ntlm : !r.salted ? PMSG.noSalt : (st.scen === "top" && r.rate < 1e5) ? PMSG.weak : r.rate < 1e5 ? PMSG.builtin : null;
+      note.innerHTML = n ? T(n) : "";
+      note.hidden = !n;
+    }
+    root.addEventListener("click", function (e) {
+      var b = e.target.closest("[data-algo], [data-pwscen], [data-salt]");
+      if (!b || !root.contains(b) || b.disabled) return;
+      var attr = b.hasAttribute("data-algo") ? "algo" : b.hasAttribute("data-pwscen") ? "pwscen" : "salt";
+      root.querySelectorAll("[data-" + attr + "]").forEach(function (x) { x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
+      st[attr === "pwscen" ? "scen" : attr] = b.getAttribute("data-" + attr);
+      render();
+    });
+    render();
+  }
+  var VERDICT_PW = {
+    bad: { fr: "Retrouvé en moins d'une journée.", en: "Recovered in under a day.", es: "Recuperada en menos de un día.", pt: "Recuperada em menos de um dia.", de: "In weniger als einem Tag gefunden.", ru: "Восстановлен менее чем за сутки." },
+    warn: { fr: "Faisable avec du temps ou plusieurs cartes graphiques.", en: "Feasible with time or several GPUs.", es: "Factible con tiempo o varias tarjetas gráficas.", pt: "Viável com tempo ou várias placas gráficas.", de: "Machbar mit Zeit oder mehreren Grafikkarten.", ru: "Осуществимо при наличии времени или нескольких видеокарт." },
+    ok: { fr: "Hors de portée en pratique.", en: "Out of reach in practice.", es: "Fuera de alcance en la práctica.", pt: "Fora de alcance na prática.", de: "Praktisch außer Reichweite.", ru: "На практике недостижимо." }
+  };
+
   /* ------------------------------------------------------------ simulateur XSS / CSP */
   var XMSG = {
     escaped: { fr: "Les caractères spéciaux sont transformés en entités (<code>&amp;lt;</code>, <code>&amp;quot;</code>…) : le navigateur affiche ta saisie comme du texte et ne l'interprète jamais comme du HTML.", en: "Special characters are turned into entities (<code>&amp;lt;</code>, <code>&amp;quot;</code>…): the browser shows your input as text and never interprets it as HTML.", es: "Los caracteres especiales se convierten en entidades (<code>&amp;lt;</code>, <code>&amp;quot;</code>…): el navegador muestra tu entrada como texto y nunca la interpreta como HTML.", pt: "Os carateres especiais são transformados em entidades (<code>&amp;lt;</code>, <code>&amp;quot;</code>…): o navegador mostra a tua entrada como texto e nunca a interpreta como HTML.", de: "Sonderzeichen werden zu Entitäten (<code>&amp;lt;</code>, <code>&amp;quot;</code>…): Der Browser zeigt deine Eingabe als Text an und interpretiert sie nie als HTML.", ru: "Специальные символы превращаются в сущности (<code>&amp;lt;</code>, <code>&amp;quot;</code>…): браузер показывает твой ввод как текст и никогда не читает его как HTML." },
@@ -786,6 +865,7 @@
   }
 
   function init() {
+    document.querySelectorAll("[data-pwcalc]").forEach(pwcalc);
     document.querySelectorAll("[data-jwtsim]").forEach(jwtsim);
     document.querySelectorAll("[data-ssrfsim]").forEach(ssrfsim);
     document.querySelectorAll("[data-csrfsim]").forEach(csrfsim);
@@ -799,5 +879,5 @@
   else init();
 
   /* tests (Node) : module.exports si disponible */
-  if (typeof module !== "undefined") module.exports = { tokenize: tokenize, evaluate: evaluate, USERS: USERS, scanTags: scanTags, xssAnalyze: xssAnalyze, csrfEval: csrfEval, ssrfRun: ssrfRun, ssrfParse: ssrfParse, toIPv4: toIPv4, jwtVerify: jwtVerify, TOK: TOK };
+  if (typeof module !== "undefined") module.exports = { tokenize: tokenize, evaluate: evaluate, USERS: USERS, scanTags: scanTags, xssAnalyze: xssAnalyze, csrfEval: csrfEval, ssrfRun: ssrfRun, ssrfParse: ssrfParse, toIPv4: toIPv4, jwtVerify: jwtVerify, TOK: TOK, pwCrack: pwCrack, PW_RATE: PW_RATE };
 })();
