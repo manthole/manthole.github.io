@@ -1330,6 +1330,13 @@
   height: 1px;
   background: linear-gradient(90deg, color-mix(in srgb, var(--k) 50%, transparent), transparent);
 }
+:root .ex-cats { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 4px; }
+:root .post-content a.ex-cats__a { text-decoration: none; color: var(--k); border-bottom: 1px solid color-mix(in srgb, var(--k) 55%, transparent); transition: background 0.15s; }
+:root .post-content a.ex-cats__a:is(:hover, :focus-visible) { color: var(--k); background: color-mix(in srgb, var(--k) 22%, transparent); }
+:root .ex-cats__n, :root .ex-cat__n { font-size: 0.7rem; opacity: 0.7; }
+:root .ex-cat__n { font-weight: 400; letter-spacing: 0; }
+:root .post-content .ex-cat__h { margin: 28px 0 12px; font-size: 0.74rem; scroll-margin-top: 84px; }
+:root .ex-cat > .x-cards { margin: 0; }
 :root .x-lead { margin: 0 0 8px; padding-left: 12px; border-left: 2px solid var(--k, var(--accent)); color: var(--text); }
 
 /* Terminal */

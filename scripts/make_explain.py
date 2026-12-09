@@ -587,6 +587,51 @@ CARDS = [
 ]
 
 
+# Catégories du hub : (ancre, couleur, libellé en 6 langues, slugs dans l'ordre d'affichage). Chaque explication
+# de CARDS doit figurer dans exactement une catégorie (contrôlé à la génération).
+HUB_CATEGORIES = [
+    ("web", "k-red", ("Web", "Web", "Web", "Web", "Web", "Веб"),
+     ["sql-injection", "xss-csp", "csrf-samesite", "ssrf"]),
+    ("identite", "k-violet", ("Identité et authentification", "Identity and authentication", "Identidad y autenticación",
+                              "Identidade e autenticação", "Identität und Authentifizierung", "Идентификация и аутентификация"),
+     ["password-hashing", "jwt", "oauth-pkce"]),
+    ("active-directory", "k-orange", ("Active Directory",) * 6,
+     ["kerberoasting", "ntlm-relay", "golden-ticket"]),
+    ("reseau", "k-teal", ("Réseau, TLS et e-mail", "Network, TLS and email", "Red, TLS y correo", "Rede, TLS e e-mail",
+                          "Netzwerk, TLS und E-Mail", "Сеть, TLS и почта"),
+     ["tls", "spf-dkim-dmarc", "dns-poisoning", "arp-spoofing"]),
+    ("detection", "k-sky", ("Détection et réponse à incident", "Detection and incident response", "Detección y respuesta a incidentes",
+                            "Deteção e resposta a incidentes", "Erkennung und Incident Response", "Обнаружение и реагирование на инциденты"),
+     ["sigma-rule", "incident-response"]),
+    ("bas-niveau", "k-gold", ("Bas niveau", "Low level", "Bajo nivel", "Baixo nível", "Low Level", "Низкий уровень"),
+     ["stack-overflow"]),
+]
+
+
+def explain_card(p, icon, desc):
+    return (f'<li data-reveal><a class="x-card {p["k"]}" href="{SITE}/explain/{p["slug"]}/">'
+            f'{chip_dot(L("Interactif", "Interactive", "Interactivo", "Interativo", "Interaktiv"))}'
+            f'<span class="x-card__title">{icon} {t(p["title"])}</span><span class="x-card__desc">{t(desc)}</span>'
+            f'<span class="x-card__foot"><span></span><span class="x-cta">{L("explorer ›", "explore ›", "explorar ›", "explorar ›", "erkunden ›")}</span></span></a></li>')
+
+
+def hub_categories():
+    """Sommaire (pastilles-ancres) puis une section par catégorie, chacune avec sa grille de cartes."""
+    by_slug = {p["slug"]: (p, icon, desc) for p, icon, desc in CARDS}
+    listed = [s for _a, _k, _l, slugs in HUB_CATEGORIES for s in slugs]
+    assert sorted(listed) == sorted(by_slug), (
+        f"catégories du hub incohérentes : non classées {sorted(set(by_slug) - set(listed))}, "
+        f"inconnues {sorted(set(listed) - set(by_slug))}, doublons {sorted({s for s in listed if listed.count(s) > 1})}")
+    nav = "".join(f'<a class="x-chip x-chip--plain ex-cats__a {k}" href="#cat-{a}">{L(*lbl)} <span class="ex-cats__n">{len(slugs)}</span></a>'
+                  for a, k, lbl, slugs in HUB_CATEGORIES)
+    secs = []
+    for a, k, lbl, slugs in HUB_CATEGORIES:
+        secs.append(f'<section class="ex-cat {k}" aria-labelledby="cat-{a}"><h4 class="x-h ex-cat__h" id="cat-{a}">{L(*lbl)}'
+                    f' <span class="ex-cat__n">{len(slugs)}</span></h4>'
+                    f'<ul class="x-cards">{"".join(explain_card(*by_slug[s]) for s in slugs)}</ul></section>')
+    return f'<nav class="ex-cats">{nav}</nav>\n' + "\n".join(secs)
+
+
 def build_hub():
     path = ROOT / "posts" / "index.html"
     s = path.read_text(encoding="utf-8")
@@ -600,14 +645,6 @@ def build_hub():
         day = re.search(r'<span class="(?:post-day|x-row__date)">(.*?)</span>\s*</a>', it, flags=re.S).group(1)
         rows.append(f'<li data-reveal><a class="x-row" href="{href}"><span class="x-row__title">{title}</span> <span class="x-row__date">{day}</span></a></li>')
     assert rows, "aucun write-up trouvé"
-    cards = []
-    for p, icon, desc in CARDS:
-        k = p["k"]
-        cards.append(
-            f'<li data-reveal><a class="x-card {k}" href="{SITE}/explain/{p["slug"]}/">'
-            f'{chip_dot(L("Interactif", "Interactive", "Interactivo", "Interativo", "Interaktiv"))}'
-            f'<span class="x-card__title">{icon} {t(p["title"])}</span><span class="x-card__desc">{t(desc)}</span>'
-            f'<span class="x-card__foot"><span></span><span class="x-cta">{L("explorer ›", "explore ›", "explorar ›", "explorar ›", "erkunden ›")}</span></span></a></li>')
     body = f"""<p class="x-kicker k-gold">{chip_dot(L("Apprendre", "Learn", "Aprender", "Aprender", "Lernen"))} {chip_plain(L("Explications", "Explainers", "Explicaciones", "Explicações", "Erklärungen"))} {chip_plain("Write-ups")}</p>
 <p class="x-lead k-gold">{L("Des concepts expliqués en profondeur, pas seulement des outils lancés : comprendre ce qui se passe sur le réseau et dans le code, et pourquoi la défense fonctionne.",
   "Concepts explained in depth, not just tools being run: understanding what happens on the wire and in the code, and why the defense works.",
@@ -615,7 +652,7 @@ def build_hub():
   "Conceitos explicados em profundidade, não só ferramentas executadas: perceber o que acontece na rede e no código, e porque é que a defesa funciona.",
   "Konzepte in der Tiefe erklärt, nicht nur Tools gestartet: verstehen, was im Netz und im Code passiert und warum die Abwehr funktioniert.")}</p>
 <h3 class="x-h k-gold">{L("Explications interactives", "Interactive explainers", "Explicaciones interactivas", "Explicações interativas", "Interaktive Erklärungen")}</h3>
-<ul class="x-cards k-gold">{"".join(cards)}</ul>
+{hub_categories()}
 <h3 class="x-h k-gold">{L("Write-ups et exercices", "Write-ups and exercises", "Write-ups y ejercicios", "Write-ups e exercícios", "Write-ups und Übungen")}</h3>
 <ul class="x-rows k-gold">{"".join(rows)}</ul>"""
     url = f"{SITE}/posts/"
@@ -696,14 +733,7 @@ def link_tools():
     for tool, slugs in TOOL_LINKS.items():
         path = ROOT / "tools" / tool / "index.html"
         s = path.read_text(encoding="utf-8")
-        cards = []
-        for slug in slugs:
-            p, icon, desc = by_slug[slug]
-            cards.append(
-                f'<li data-reveal><a class="x-card {p["k"]}" href="{SITE}/explain/{slug}/">'
-                f'{chip_dot(L("Interactif", "Interactive", "Interactivo", "Interativo", "Interaktiv"))}'
-                f'<span class="x-card__title">{icon} {t(p["title"])}</span><span class="x-card__desc">{t(desc)}</span>'
-                f'<span class="x-card__foot"><span></span><span class="x-cta">{L("explorer ›", "explore ›", "explorar ›", "explorar ›", "erkunden ›")}</span></span></a></li>')
+        cards = [explain_card(*by_slug[slug]) for slug in slugs]
         flow_k = re.search(r'<section class="tool-flow (k-[a-z]+)">', s).group(1)
         block = (f'{LINKS_START}<section class="tool-learn {flow_k}"><h3 class="x-h">'
                  f'{L("Pour comprendre", "To understand it", "Para entenderlo", "Para perceber", "Zum Verstehen", "Чтобы разобраться")}</h3>'

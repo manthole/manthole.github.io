@@ -1735,5 +1735,8 @@
 "Le kit d'entraînement du site : labo, parcours de crackmes, modèles de règles YARA et Sigma.": "Учебный набор сайта: лаборатория, маршрут по crackme, шаблоны правил YARA и Sigma.",
 "Tape une entrée et regarde-la déborder du tampon jusqu'à l'adresse de retour, puis ce que changent canari, NX et ASLR.": "Введи строку и посмотри, как она переполняет буфер до адреса возврата, а потом — что меняют канарейка, NX и ASLR.",
 "17 explications interactives (web, Active Directory, réseau, détection, bas niveau) et write-ups.": "17 интерактивных объяснений (веб, Active Directory, сеть, обнаружение, низкий уровень) и разборы.",
-"Pour comprendre": "Чтобы разобраться"
+"Pour comprendre": "Чтобы разобраться",
+"Identité et authentification": "Идентификация и аутентификация",
+"Réseau, TLS et e-mail": "Сеть, TLS и почта",
+"Détection et réponse à incident": "Обнаружение и реагирование на инциденты"
 }
