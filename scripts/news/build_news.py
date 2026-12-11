@@ -1215,6 +1215,10 @@ def main(argv=None):
         encoding="utf-8")
     if update_home(root / "index.html", render_home(top)):
         print("accueil : encart « en ce moment » mis à jour")
+    fr_big, fr_other = france_clusters(items, now)
+    print(f"section « En France » : {len(fr_big)} sujet(s) grands comptes, {len(fr_other)} autre(s)")
+    for c in fr_big[:20] + fr_other[:10]:
+        print(f"  {day(c['first'])}  {', '.join(c['orgs'][:2]) or '-':<22} {len(c['sources'])} src  {c['lead']['title'][:90]}")
     print(f"page écrite : {out} ({len(items)} articles en archive)")
     return 0
 
