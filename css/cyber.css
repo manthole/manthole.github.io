@@ -837,6 +837,22 @@
 :root .news-badge--zero { border: 1px solid var(--c-red); color: var(--c-red); }
 :root .news-badge--ransom { border: 1px solid var(--c-amber); color: var(--c-amber); margin-left: 4px; }
 :root .news-empty { color: var(--muted); font-style: italic; }
+/* Section « En France » : étiquette du grand compte visé, ancre sous l'en-tête fixe */
+:root .news-section--fr { scroll-margin-top: 84px; }
+:root .news-org {
+  display: inline-block;
+  margin-right: 2px;
+  padding: 0 7px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--c-sky) 16%, transparent);
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-strong);
+  vertical-align: 1px;
+  white-space: nowrap;
+}
+:root .news-chip--fr { --k: var(--c-sky); }
 :root .post-content ul.news-sources-list { margin: 0 0 12px; }
 
 /* ---------- Page Actus : lignes cliquables et fiches détaillées ---------- */

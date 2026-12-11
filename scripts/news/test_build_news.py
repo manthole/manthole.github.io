@@ -301,6 +301,111 @@ class Home(unittest.TestCase):
         self.assertIn("<!-- news:home -->", (ROOT / "index.html").read_text(encoding="utf-8"), "balises présentes sur l'accueil")
 
 
+class France(unittest.TestCase):
+    def test_detection(self):
+        oui_grand_compte = {
+            "Intermarché victime d'une fuite de données après une cyberattaque": "Intermarché",
+            "Cyberattack on French bank BRED exposes customer data, disrupts transactions": "BRED",
+            "French Telecom Firm Bouygues Says Data Breach Affects 6.4M Customers": "Bouygues",
+            "Data Breach at La Poste Subsidiary Maileva Affects 22 Million People in France": "Groupe La Poste",
+            "Cyberattaques contre le fisc : la CNIL dénonce les faiblesses de Bercy": "Finances publiques",
+            "Le ministère de l'Éducation nationale ciblé par une attaque": "Éducation nationale",
+            "Orange says cyberattack disrupted services, no customer data stolen": "Orange",
+            "Free Mobile : fuite de données chez l'opérateur": "Free",
+            "Thales confirms data leak after ransomware gang claims attack": "Thales",
+        }
+        for titre, org in oui_grand_compte.items():
+            self.assertIn(org, bn.fr.organisations(titre), titre)
+        oui_autre = ["Cyberattack disrupts blood storage refrigeration systems in France",
+                     "Un hôpital de Cannes victime d'une cyberattaque",
+                     "La mairie de Saint-Nazaire victime d'un rançongiciel",
+                     "macompta.fr victime d'une cyberattaque",
+                     "Pro-Russian hacktivists launch DDoS attacks on French government websites"]
+        for titre in oui_autre:
+            self.assertEqual(bn.fr.match(titre), ([], True), titre)
+        non = ["Orange Cyberdefense report: ransomware victims up 30% in Europe",
+               "Orange Belgium data breach impacts 850,000 customers",
+               "Orange County hospital hit by ransomware",
+               "Thales researchers uncover new Chinese espionage campaign",
+               "Free tool helps defenders detect ransomware",
+               "Ransomware gang threatens to leak data stolen from Suez Canal Authority",
+               "Da Vinci ransomware decryptor released",
+               "CAF Champions League site hacked",
+               "French police arrest teen suspected of hacking federation databases",
+               "Ransomware attacks on French companies rose 20% in 2026, report says",
+               "Des hôpitaux américains paralysés par un rançongiciel",
+               "Un CHU belge victime d'un rançongiciel",
+               "La Commission européenne victime d'une cyberattaque",
+               "Cyberattaques : le modèle ouvert Kimi K3.1 Pro rivalise avec Claude Mythos 5",
+               "Les cyberattaques paralysent les usines et perturbent les opérations financières en Asie",
+               "Paris Hilton deepfake used in crypto scam"]
+        for titre in non:
+            self.assertEqual(bn.fr.match(titre), ([], False), titre)
+
+    def test_sources_francaises(self):
+        url = "https://www.lemagit.fr/x"
+        self.assertIsNone(bn.classify("lemagit", "Cyberhebdo du 5 décembre : 12 cyberattaques dans le monde", "", url),
+                          "récapitulatif hebdomadaire écarté")
+        self.assertIsNotNone(bn.classify("lmi", "Le ministère de l'Éducation nationale ciblé par une attaque", "", url))
+        self.assertIsNotNone(bn.classify("lmi", "La commune de Vannes victime d'une attaque informatique", "", url))
+        self.assertEqual(bn.FR_ONLY, {"lmi", "lemagit"})
+
+    def section(self, body):
+        import re
+        m = re.search(r'<section class="news-section news-section--fr" id="en-france">(.*?)</section>', body, re.S)
+        self.assertIsNotNone(m, "section « En France » présente")
+        return m.group(1)
+
+    def test_section(self):
+        import re
+        items = [bn.normalise(x) for x in [
+            item("Cyberattack on French bank BRED exposes customer data, disrupts transactions", "record", 3),
+            item("BRED : fuite de données clients après une cyberattaque", "zataz", 3),
+            item("La BRED confirme une cyberattaque et le vol de données de clients", "lmi", 4),
+            item("Un hôpital de Cannes victime d'une cyberattaque", "lmi", 2),
+            item("French retailer Decathlon discloses data breach at a third-party provider", "bleeping", 2),
+            item("Orange Belgium data breach impacts 850,000 customers", "bleeping", 4),
+            item("Cyberattaques : le modèle ouvert Kimi K3.1 Pro rivalise avec Claude Mythos 5", "lmi", 4),
+            item("Intermarché victime d'une fuite de données", "zataz", 1, attack=True),
+        ]]
+        items[-1]["date"] = (NOW - dt.timedelta(days=bn.FR_DAYS + 5)).isoformat()  # trop ancien
+        fiches = {}
+        body = bn.build_body(items, None, [], {}, NOW, fiches, [])
+        fr = self.section(body)
+        big, other = fr.split('class="news-subtitle"')[1:3]
+        # grands comptes : BRED (3 sources regroupées, étiquette), puis Decathlon (plus ancien)
+        self.assertIn('<span class="news-org">BRED</span>', big)
+        self.assertIn('<span lang="fr">3 sources</span>', big)
+        self.assertLess(big.index("BRED"), big.index("Decathlon"), "les plus récents d'abord")
+        self.assertEqual(big.count('<li class="news-row'), 2, "« French » ne relie pas BRED et Decathlon")
+        self.assertIn("Cannes", other)
+        self.assertNotIn("Cannes", big)
+        for absent in ("Orange Belgium", "Kimi", "Intermarché"):
+            self.assertNotIn(absent, fr)
+        # la presse française ne nourrit que la section « En France »
+        hors_fr = body.replace(fr, "")
+        self.assertNotIn("Kimi", hors_fr)
+        self.assertNotIn("Cannes", hors_fr)
+        self.assertIn("Orange Belgium", hors_fr, "les autres sections ne changent pas")
+        # recherche : filtre rapide « France » et mots en 6 langues sur chaque ligne
+        self.assertIn('news-chip--fr', body)
+        self.assertIn("frankreich", re.search(r'data-q="([^"]*bred[^"]*)"', fr).group(1))
+        self.assertIn("Le Monde Informatique", body)
+        self.assertIn('>LeMagIT</a> (<span lang="fr">section « En France »</span>', body)
+        # langues
+        html = body + bn.render_fiches(fiches, None, items)
+        counts = {x: len(re.findall(f'lang="{x}"', html)) for x in bn.LANGS}
+        self.assertEqual(len(set(counts.values())), 1, counts)
+        self.assertIn('<span lang="de">In Frankreich</span>', fr)
+        self.assertIn('<span lang="ru">Во Франции</span>', fr)
+
+    def test_section_vide(self):
+        body = bn.build_body([], None, [], {}, NOW, {}, [])
+        fr = self.section(body)
+        self.assertIn("Aucune attaque contre un grand compte français", fr)
+        self.assertNotIn("news-chip--fr", body, "pas de filtre France sans sujet")
+
+
 class Langues(unittest.TestCase):
     def test_catalogue_couvre_les_fiches(self):
         cat = bn.catalog()

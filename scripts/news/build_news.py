@@ -33,6 +33,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fiches as fx  # noqa: E402
+import france as fr  # noqa: E402
 
 try:
     from zoneinfo import ZoneInfo
@@ -56,9 +57,17 @@ SOURCES = [
     {"id": "zataz", "name": "ZATAZ", "home": "https://www.zataz.com", "feed": "https://www.zataz.com/feed/"},
     {"id": "certfr", "name": "CERT-FR (ANSSI)", "home": "https://cert.cyber.gouv.fr", "feed": "https://cert.cyber.gouv.fr/alerte/feed/"},
     {"id": "certfr-cti", "name": "CERT-FR (ANSSI)", "home": "https://cert.cyber.gouv.fr", "feed": "https://cert.cyber.gouv.fr/cti/feed/"},
+    # presse informatique française : utilisée seulement pour la section « En France »,
+    # pour ne pas fausser le classement international des autres sections
+    {"id": "lmi", "name": "Le Monde Informatique", "home": "https://www.lemondeinformatique.fr",
+     "feed": "https://www.lemondeinformatique.fr/flux-rss/thematique/securite/rss.xml", "scope": "fr"},
+    {"id": "lemagit", "name": "LeMagIT", "home": "https://www.lemagit.fr",
+     "feed": "https://www.lemagit.fr/rss/ContentSyndication.xml", "scope": "fr"},
 ]
 SOURCE_NAMES = {s["id"]: s["name"] for s in SOURCES}
 PRIORITY = {s["id"]: i for i, s in enumerate(SOURCES)}
+FR_ONLY = {s["id"] for s in SOURCES if s.get("scope") == "fr"}
+FR_DAYS = 90  # fenêtre de la section « En France »
 # Miroir GitHub officiel du catalogue de la CISA (le site de la CISA refuse souvent les robots).
 KEV_URL = "https://raw.githubusercontent.com/cisagov/kev-data/develop/known_exploited_vulnerabilities.json"
 ARCHIVE_URL = SITE + "/data/news-archive.json"
@@ -71,12 +80,14 @@ ATTACK = re.compile(
     r"ransomware|ran[cç]ongiciel|cyber[\s-]?attaque|cyber[\s-]?attack|data breach|\bbreach(?:ed|es)?\b|"
     r"fuite de donn|vol de donn|stolen data|steal(?:s|ing)? data|piratage|pirat[ée]e?s?\b|\bhacked\b|"
     r"\bddos\b|supply[\s-]chain attack|extortion|extorsion|leak(?:ed|s)? (?:data|records)|compromis|"
-    r"\bwiper\b|espionnage|espionage|intrusion|outage after (?:a )?(?:cyber|attack)",
+    r"\bwiper\b|espionnage|espionage|intrusion|outage after (?:a )?(?:cyber|attack)|"
+    r"victimes? d.une? (?:attaque|incident)|(?:cibl|vis)[ée]e?s? par une attaque|attaque informatique|"
+    r"incident (?:de )?(?:cyber)?s[ée]curit[ée]",
     re.I)
 # Récapitulatifs multi-sujets, contenus sponsorisés : ils fausseraient le regroupement.
 EXCLUDE = re.compile(
     r"\bweek(?:ly)? (?:recap|in review)\b|\brecap\b|\bthreatsday\b|in other news|\bwebinar\b|\bsponsored\b|"
-    r"\bpodcast\b|\bbulletin d'actualit|livre blanc|\bhow to\b|\bguide\b", re.I)
+    r"\bpodcast\b|\bbulletin d'actualit|livre blanc|\bhow to\b|\bguide\b|\bcyberhebdo\b", re.I)
 CVE = re.compile(r"\bCVE-\d{4}-\d{4,7}\b", re.I)
 # rapports de synthèse du CERT-FR : utiles, mais ce ne sont pas des attaques
 CTI_REPORT = re.compile(r"panorama|overview|landscape|état de la menace|retour d'expérience|point de situation|"
@@ -309,11 +320,12 @@ def entities(title):
     return out
 
 
-def cluster(items, max_gap_days=7):
+def cluster(items, max_gap_days=7, ignore=frozenset()):
     """Regroupe les articles d'un même sujet : même CVE, ou même nom propre (entreprise,
-    produit, groupe) peu fréquent dans la période."""
+    produit, groupe) peu fréquent dans la période. « ignore » : mots qui ne relient jamais deux
+    articles (« French » dans la section « En France », où tous les titres parlent de la France)."""
     n = len(items)
-    toks = [tokens(x["title"]) for x in items]
+    toks = [tokens(x["title"]) - ignore for x in items]
     known_entities = set()
     for x in items:
         known_entities |= entities(x["title"])
@@ -527,9 +539,11 @@ def kind_words(kind):
     return [fx.kind_text(kind, x, 0) for x in LANGS]
 
 
-def render_clusters(clusters, limit, empty_fr, empty_en, fiches=None):
+def render_clusters(clusters, limit, empty_fr, empty_en, fiches=None, orgs_of=None, extra_q=(), empty=None):
+    """orgs_of : fonction sujet -> noms d'organisations affichés en étiquette (section « En France ») ;
+    extra_q : mots ajoutés à la recherche de chaque ligne ; empty : message vide déjà en 6 langues."""
     if not clusters:
-        return f'<p class="news-empty">{L(empty_fr, empty_en)}</p>'
+        return f'<p class="news-empty">{empty or L(empty_fr, empty_en)}</p>'
     rows = []
     for c in clusters[:limit]:
         lead = c["lead"]
@@ -552,9 +566,12 @@ def render_clusters(clusters, limit, empty_fr, empty_en, fiches=None):
                 parts.append(a["name"])
         if c["zero_day"]:
             parts += ["zero-day", "0-day"]
+        orgs = orgs_of(c)[:2] if orgs_of else []
+        parts += orgs + list(extra_q)
+        tags = "".join(f'<span class="news-org">{e(o)}</span> ' for o in orgs)
         rows.append(f'<li class="news-row news-row--{kind}" data-kind="{e(kind)}" data-q="{search_attr(parts)}">'
                     f'<a class="news-open" href="#{fid}" aria-haspopup="dialog">'
-                    f'<span class="news-date">{day(c["first"])}</span> <span class="news-kind">{kind_label(kind)}</span> {badge}'
+                    f'<span class="news-date">{day(c["first"])}</span> <span class="news-kind">{kind_label(kind)}</span> {badge}{tags}'
                     f'<span class="news-title">{e(lead["title"])}</span>'
                     f'<span class="news-cta" aria-hidden="true">{L("fiche", "details")} ›</span></a>'
                     f'<span class="news-meta"><span class="news-count">{count}</span> {srcs}</span></li>')
@@ -925,14 +942,17 @@ def render_selection(selection):
             + "".join(rows) + "</ol>")
 
 
-def render_search(clusters):
+def render_search(clusters, france=False):
     """Barre de recherche (filtrage dans le navigateur par js/news.js ; masquée sans JavaScript)."""
     counts = {}
     for c in clusters:
         k = c.get("kinds", ["intrusion"])[0]
         counts[k] = counts.get(k, 0) + 1
     kinds = [k for k, _ in sorted(counts.items(), key=lambda x: -x[1]) if k != "intrusion"][:6]
-    chips = '<button type="button" class="news-chip" data-chip>zero-day</button>' + "".join(
+    chips = '<button type="button" class="news-chip" data-chip>zero-day</button>'
+    if france:  # filtre rapide vers les sujets « En France » (mot présent dans leur recherche, 6 langues)
+        chips += f'<button type="button" class="news-chip news-chip--fr" data-chip>{L5("France", "France", "Francia", "França", "Frankreich", "Франция")}</button>'
+    chips += "".join(
         f'<button type="button" class="news-chip news-row--{e(k)}" data-chip>{kind_label(k)}</button>' for k in kinds)
     ph = {"fr": "Rechercher : entreprise, groupe, CVE, type d'attaque…", "en": "Search: company, group, CVE, attack type…",
           "es": "Buscar: empresa, grupo, CVE, tipo de ataque…", "pt": "Pesquisar: empresa, grupo, CVE, tipo de ataque…",
@@ -949,10 +969,73 @@ def render_search(clusters):
             f'<p class="news-search__status" id="news-q-status" aria-live="polite"></p></div>')
 
 
+FR_WORDS = ["France", "French", "français", "Francia", "França", "Frankreich", "Франция"]
+FR_TOKENS = frozenset("france french francai francais francaise hexagone hexagonal".split())
+
+
+def cluster_orgs(c):
+    """Grands comptes cités dans les titres d'un sujet, du plus cité au moins cité."""
+    count = {}
+    for m in c.get("members", [c["lead"]]):
+        for o in fr.organisations(m["title"]):
+            count[o] = count.get(o, 0) + 1
+    return [o for o, _ in sorted(count.items(), key=lambda x: -x[1])]
+
+
+def france_clusters(archive, now):
+    """Sujets « En France » des FR_DAYS derniers jours : (grands comptes, autres organisations),
+    les plus récents d'abord. Seuls les articles dont le titre concerne la France sont regroupés :
+    le titre affiché parle donc bien de la France."""
+    since = now - dt.timedelta(days=FR_DAYS)
+    items = [x for x in archive if (x["attack"] or x["zero_day"]) and parse_date(x["date"]) >= since
+             and fr.match(x["title"])[1]]
+    groups = cluster(items, max_gap_days=10, ignore=FR_TOKENS)
+    for c in groups:
+        c["orgs"] = cluster_orgs(c)
+    groups.sort(key=lambda c: (c["first"], len(c["sources"])), reverse=True)
+    return [c for c in groups if c["orgs"]], [c for c in groups if not c["orgs"]]
+
+
+def render_france(big, other, fiches=None):
+    head = L5("En France", "In France", "En Francia", "Em França", "In Frankreich", "Во Франции")
+    desc = LD({
+        "fr": f"Les attaques qui visent des entreprises et des organismes français, sur les {FR_DAYS} derniers jours, les plus récentes en premier. La revendication d'un groupe de rançongiciel n'est pas une confirmation : vérifie auprès des sources.",
+        "en": f"Attacks on French companies and public bodies over the last {FR_DAYS} days, most recent first. A ransomware gang's claim is not a confirmation: check the sources.",
+        "es": f"Los ataques contra empresas y organismos franceses de los últimos {FR_DAYS} días, los más recientes primero. La reivindicación de un grupo de ransomware no es una confirmación: verifica en las fuentes.",
+        "pt": f"Os ataques contra empresas e organismos franceses dos últimos {FR_DAYS} dias, os mais recentes primeiro. A reivindicação de um grupo de ransomware não é uma confirmação: verifica nas fontes.",
+        "de": f"Angriffe auf französische Unternehmen und Behörden der letzten {FR_DAYS} Tage, die neuesten zuerst. Die Behauptung einer Ransomware-Gruppe ist keine Bestätigung: Prüfe die Quellen.",
+        "ru": f"Атаки на французские компании и государственные организации за последние {FR_DAYS} дней, сначала самые свежие. Заявление группировки вымогателей — ещё не подтверждение: проверяй источники."})
+    sub_big = L5("Grands comptes", "Large organisations", "Grandes empresas y organismos", "Grandes empresas e organismos",
+                 "Großunternehmen und Behörden", "Крупные организации")
+    sub_other = L5("Autres organisations en France", "Other organisations in France", "Otras organizaciones en Francia",
+                   "Outras organizações em França", "Weitere Organisationen in Frankreich", "Другие организации во Франции")
+    empty_big = LD({
+        "fr": f"Aucune attaque contre un grand compte français repérée ces {FR_DAYS} derniers jours.",
+        "en": f"No attack on a large French organisation spotted in the last {FR_DAYS} days.",
+        "es": f"Ningún ataque contra una gran organización francesa detectado en los últimos {FR_DAYS} días.",
+        "pt": f"Nenhum ataque contra uma grande organização francesa detetado nos últimos {FR_DAYS} dias.",
+        "de": f"Kein Angriff auf eine große französische Organisation in den letzten {FR_DAYS} Tagen erkannt.",
+        "ru": f"За последние {FR_DAYS} дней атак на крупные французские организации не замечено."})
+    empty_other = L5("Rien d'autre pour l'instant.", "Nothing else so far.", "Nada más por ahora.", "Nada mais por agora.",
+                     "Sonst nichts bisher.", "Больше ничего пока нет.")
+    orgs = lambda c: c.get("orgs", [])  # noqa: E731
+    return f"""<section class="news-section news-section--fr" id="en-france">
+  <h3>{head}</h3>
+  <p class="tools-theme__desc">{desc}</p>
+  <h4 class="news-subtitle">{sub_big}</h4>
+  {render_clusters(big, 20, "", "", fiches, orgs_of=orgs, extra_q=FR_WORDS, empty=empty_big)}
+  <h4 class="news-subtitle">{sub_other}</h4>
+  {render_clusters(other, 10, "", "", fiches, extra_q=FR_WORDS, empty=empty_other)}
+</section>"""
+
+
 def build_body(archive, kev, selection, status, now, fiches=None, top=None):
+    # la presse française (FR_ONLY) ne nourrit que la section « En France »
+    pool = [x for x in archive if x["source"] not in FR_ONLY]
+
     def window(days=None, since=None):
         out = []
-        for x in archive:
+        for x in pool:
             d = parse_date(x["date"])
             if days is not None and d < now - dt.timedelta(days=days):
                 continue
@@ -968,11 +1051,13 @@ def build_body(archive, kev, selection, status, now, fiches=None, top=None):
         top.extend(week[:3])
     month = cluster([x for x in window(days=30) if x["attack"]], max_gap_days=10)
     year = cluster([x for x in window(since=year_start) if x["attack"]], max_gap_days=14)
+    fr_big, fr_other = france_clusters(archive, now)
     oldest = min((x["date"] for x in archive), default=None)
     updated = now.astimezone(PARIS).strftime("%d/%m/%Y %H:%M")
 
+    fr_note = f' ({L5("section « En France »", "“In France” section", "sección «En Francia»", "secção «Em França»", "Rubrik „In Frankreich“", "раздел «Во Франции»")})'
     src_list = "".join(
-        f'<li>{link(s["home"], s["name"])} — {"✓" if status.get(s["id"]) == "ok" else L("indisponible lors de la dernière mise à jour", "unavailable at last update")}</li>'
+        f'<li>{link(s["home"], s["name"])}{fr_note if s["id"] in FR_ONLY else ""} — {"✓" if status.get(s["id"]) == "ok" else L("indisponible lors de la dernière mise à jour", "unavailable at last update")}</li>'
         for s in SOURCES if s["id"] != "certfr-cti")
     src_list += f'<li>{link("https://www.cisa.gov/known-exploited-vulnerabilities-catalog", "CISA — Known Exploited Vulnerabilities")} — {"✓" if status.get("kev") == "ok" else L("indisponible", "unavailable")}</li>'
     d0 = day(oldest) if oldest else ""
@@ -987,7 +1072,7 @@ def build_body(archive, kev, selection, status, now, fiches=None, top=None):
         "La veille cyber du moment, mise à jour automatiquement toutes les 6 heures à partir de sources reconnues. Clique sur un sujet pour ouvrir sa fiche : type d'attaque, déroulé phase par phase, résumé à réexpliquer et liens vers les articles.",
         "Current cyber news, updated automatically every 6 hours from recognised sources. Click a story to open its sheet: attack type, phase-by-phase sequence, a summary to explain it, and links to the articles.")}</p>
 <p class="news-updated">{L("Dernière mise à jour", "Last update")} : {e(updated)} ({L("heure de Paris", "Paris time")})</p>
-{render_search(zero_news + week + month + year)}
+{render_search(zero_news + week + fr_big + fr_other + month + year, france=bool(fr_big or fr_other))}
 
 <section class="news-section">
   <h3>{L("Failles zero-day et exploitées activement", "Zero-day and actively exploited flaws")}</h3>
@@ -1004,6 +1089,8 @@ def build_body(archive, kev, selection, status, now, fiches=None, top=None):
   <p class="tools-theme__desc">{L("Les 7 derniers jours, classées par nombre de sources qui en parlent.", "The last 7 days, ranked by how many sources cover them.")}</p>
   {render_clusters(week, 10, "Rien de notable cette semaine pour l'instant.", "Nothing notable this week so far.", fiches)}
 </section>
+
+{render_france(fr_big, fr_other, fiches)}
 
 <section class="news-section">
   <h3>{L("Grosses attaques du mois", "Major attacks this month")}</h3>
@@ -1024,6 +1111,13 @@ def build_body(archive, kev, selection, status, now, fiches=None, top=None):
   <p class="tools-theme__desc">{L(
       "Un article est retenu s'il parle d'une faille exploitée ou d'une attaque. Les articles qui traitent du même sujet sont regroupés (même CVE, même nom d'entreprise ou de produit) ; un sujet repris par plusieurs sources est classé plus haut. Ce classement est automatique : il peut regrouper ou séparer des sujets à tort. Vérifie toujours auprès des sources.",
       "An article is kept if it covers an exploited flaw or an attack. Articles about the same story are grouped (same CVE, same company or product name); a story covered by several sources ranks higher. This ranking is automatic: it can wrongly merge or split stories. Always check the sources.")}</p>
+  <p class="tools-theme__desc">{LD({
+      "fr": "Section « En France » : un sujet y figure si son titre cite un grand compte français (liste établie à la main : CAC 40, banques, assurances, opérateurs, distribution, transport, énergie, défense, grands organismes publics) ou une organisation située en France. Le Monde Informatique et LeMagIT complètent les sources pour cette section.",
+      "en": "“In France” section: a story appears there if its title names a large French organisation (hand-made list: CAC 40, banks, insurers, telecom operators, retail, transport, energy, defence, major public bodies) or an organisation located in France. Le Monde Informatique and LeMagIT add to the sources for this section.",
+      "es": "Sección «En Francia»: un tema aparece si su título cita una gran organización francesa (lista hecha a mano: CAC 40, bancos, aseguradoras, operadores, distribución, transporte, energía, defensa, grandes organismos públicos) o una organización situada en Francia. Le Monde Informatique y LeMagIT completan las fuentes de esta sección.",
+      "pt": "Secção «Em França»: um tema aparece se o título citar uma grande organização francesa (lista feita à mão: CAC 40, bancos, seguradoras, operadoras, distribuição, transportes, energia, defesa, grandes organismos públicos) ou uma organização situada em França. Le Monde Informatique e LeMagIT completam as fontes desta secção.",
+      "de": "Rubrik „In Frankreich“: Eine Meldung erscheint dort, wenn ihr Titel eine große französische Organisation nennt (von Hand erstellte Liste: CAC 40, Banken, Versicherer, Netzbetreiber, Handel, Verkehr, Energie, Verteidigung, große Behörden) oder eine Organisation in Frankreich. Le Monde Informatique und LeMagIT ergänzen die Quellen für diese Rubrik.",
+      "ru": "Раздел «Во Франции»: тема попадает туда, если в заголовке названа крупная французская организация (список составлен вручную: CAC 40, банки, страховщики, операторы связи, ритейл, транспорт, энергетика, оборона, крупные госорганы) или организация, расположенная во Франции. Le Monde Informatique и LeMagIT дополняют источники для этого раздела."})}</p>
 </section>"""
 
 
