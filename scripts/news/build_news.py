@@ -320,12 +320,16 @@ def entities(title):
     return out
 
 
-def cluster(items, max_gap_days=7, ignore=frozenset()):
+def cluster(items, max_gap_days=7, ignore=frozenset(), link=None, near_days=2, min_shared=0):
     """Regroupe les articles d'un même sujet : même CVE, ou même nom propre (entreprise,
-    produit, groupe) peu fréquent dans la période. « ignore » : mots qui ne relient jamais deux
-    articles (« French » dans la section « En France », où tous les titres parlent de la France)."""
+    produit, groupe) peu fréquent dans la période. Options de la section « En France » :
+    ignore : mots qui ne relient jamais deux articles (« French », présent partout) ;
+    link : clés qui relient deux articles publiés à moins de near_days jours (même grand compte :
+    « EFS » et « French blood bank ») ; min_shared : nombre de mots peu fréquents communs qui suffit
+    à relier deux articles aussi proches (deux titres très différents du même fait)."""
     n = len(items)
     toks = [tokens(x["title"]) - ignore for x in items]
+    links = [set(link(x)) if link else set() for x in items]
     known_entities = set()
     for x in items:
         known_entities |= entities(x["title"])
@@ -355,11 +359,21 @@ def cluster(items, max_gap_days=7, ignore=frozenset()):
                 index.setdefault(("t", t), []).append(i)
         for c in cves[i]:
             index.setdefault(("c", c), []).append(i)
+        for k in links[i]:
+            index.setdefault(("l", k), []).append(i)
     for (kind, key), members in index.items():
         for a in range(len(members)):
             for b in range(a + 1, len(members)):
                 i, j = members[a], members[b]
                 if not close(i, j) or find(i) == find(j):
+                    continue
+                near = abs((dates[i] - dates[j]).days) <= near_days
+                if kind == "l" and near:
+                    parent[find(i)] = find(j)
+                    continue
+                if kind == "t" and min_shared and near and \
+                        sum(1 for t in toks[i] & toks[j] if df[t] <= rare_limit) >= min_shared:
+                    parent[find(i)] = find(j)
                     continue
                 # même CVE ; ou même nom propre peu fréquent (Zyxel, Amadeus…). Pour un grand éditeur
                 # (« Apple » seul relierait des sujets sans rapport), il faut un second mot commun.
@@ -987,9 +1001,15 @@ def france_clusters(archive, now):
     les plus récents d'abord. Seuls les articles dont le titre concerne la France sont regroupés :
     le titre affiché parle donc bien de la France."""
     since = now - dt.timedelta(days=FR_DAYS)
-    items = [x for x in archive if (x["attack"] or x["zero_day"]) and parse_date(x["date"]) >= since
-             and fr.match(x["title"])[1]]
-    groups = cluster(items, max_gap_days=10, ignore=FR_TOKENS)
+    items = []
+    for x in archive:
+        if not (x["attack"] or x["zero_day"]) or parse_date(x["date"]) < since:
+            continue
+        orgs, here = fr.match(x["title"])
+        # sans grand compte cité, l'attaque doit se lire dans le titre (pas seulement dans le résumé)
+        if orgs or (here and (ATTACK.search(x["title"]) or ZERO_DAY.search(x["title"]))):
+            items.append(x)
+    groups = cluster(items, max_gap_days=10, ignore=FR_TOKENS, link=lambda x: fr.organisations(x["title"]), min_shared=2)
     for c in groups:
         c["orgs"] = cluster_orgs(c)
     groups.sort(key=lambda c: (c["first"], len(c["sources"])), reverse=True)

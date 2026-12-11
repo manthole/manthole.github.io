@@ -338,7 +338,9 @@ class France(unittest.TestCase):
                "La Commission européenne victime d'une cyberattaque",
                "Cyberattaques : le modèle ouvert Kimi K3.1 Pro rivalise avec Claude Mythos 5",
                "Les cyberattaques paralysent les usines et perturbent les opérations financières en Asie",
-               "Paris Hilton deepfake used in crypto scam"]
+               "Paris Hilton deepfake used in crypto scam",
+               "Microsoft Store App Found Delivering Vinci RAT Capable of Remote System Control",
+               "NIS 2 et DORA : un accord parlementaire débloque la transposition française"]
         for titre in non:
             self.assertEqual(bn.fr.match(titre), ([], False), titre)
 
@@ -398,6 +400,27 @@ class France(unittest.TestCase):
         self.assertEqual(len(set(counts.values())), 1, counts)
         self.assertIn('<span lang="de">In Frankreich</span>', fr)
         self.assertIn('<span lang="ru">Во Франции</span>', fr)
+
+    def test_regroupement_et_titres(self):
+        import re
+        items = [bn.normalise(x) for x in [
+            item("Cyberattaque contre les frigos de l'EFS : le plasma visé", "zataz", 3),
+            item("Cyberattack Hits French Blood Bank Site but No Blood Products Are Compromised", "securityweek", 3),
+            item("France blames Iran for fridge cyberattacks, says some caused fires", "record", 1),
+            item("France blames Iranian hackers for supermarket attacks that sparked fires", "securityweek", 1),
+            item("NoName vise Free, La Poste Mobile et Danfoss", "zataz", 1),
+            item("Cyberattaque Maileva, 22 millions de personnes touchées", "zataz", 4, attack=True),
+            # classé « attaque » d'après son résumé seulement : sans grand compte, il ne passe pas
+            item("Grenoble : un accès à un pare-feu Fortinet mis en vente", "zataz", 2),
+        ]]
+        big, other = bn.france_clusters(items, NOW)
+        efs = [c for c in big if "EFS" in c["orgs"]]
+        self.assertEqual(len(efs), 1, "EFS et « French blood bank » : un seul sujet")
+        self.assertEqual(len(efs[0]["sources"]), 2)
+        self.assertEqual(len(other), 1, "les deux titres « France blames Iran… » forment un seul sujet")
+        poste = [c for c in big if "Groupe La Poste" in c["orgs"]]
+        self.assertEqual(len(poste), 2, "deux incidents de La Poste à 3 jours d'écart restent séparés")
+        self.assertFalse(any("Grenoble" in c["lead"]["title"] for c in other))
 
     def test_section_vide(self):
         body = bn.build_body([], None, [], {}, NOW, {}, [])

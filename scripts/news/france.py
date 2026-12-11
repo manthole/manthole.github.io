@@ -69,6 +69,7 @@ _ORGS = [
     ("Vivendi", r"\bVivendi\b", False),
     ("Publicis", r"\bPublicis\b", False),
     ("Ubisoft", r"\bUbisoft\b", False),
+    ("AFP", r"\bAFP\b|\bAgence France-Presse\b", True),
     # distribution, luxe, grande consommation
     ("Carrefour", r"\bCarrefour\b", True),
     ("Auchan", r"\bAuchan\b", False),
@@ -173,8 +174,12 @@ REPORT = re.compile(STATS + r"|\bresearchers?\b|\bchercheurs?\b|\bfinds\b|\bwarn
                     r"\bpartenariat\b|\bacqui(?:res|sition|ert)\b|\brachat\b|\blaunch(?:es)?\b|\blance\b|\bcontrat\b|\bcontract\b", re.I)
 STATS = re.compile(STATS, re.I)
 
-# Arrestations, condamnations, démantèlements : utiles, mais ce ne sont pas des attaques subies.
+# Nom suivi d'un mot de logiciel malveillant : c'est le nom du maliciel, pas l'organisation (« Vinci RAT »).
+MALWARE_NAME = re.compile(r"[\s-]+(?:RAT|malware|stealer|loader|backdoor|trojan|ransomware|botnet|worm|wiper|infostealer)\b", re.I)
+
+# Arrestations, condamnations, démantèlements, textes de loi : utiles, mais ce ne sont pas des attaques subies.
 LAW = re.compile(
+    r"\bNIS ?2\b|\bDORA\b|\btransposition\b|\bamendes?\b|\bfine[sd]?\b|\bsanctionn|"
     r"\barrest(?:s|ed)?\b|\bsentenced\b|\bcharged\b|\bconvicted\b|\bjailed\b|\bextradit|\bguilty\b|\btakedown\b|"
     r"\bdismantl|\bseiz(?:e|es|ed)\b|\binterpell|\bcondamn|\bmis en examen\b|\bgarde a vue\b|\barrete(?:e|s)?\b|"
     r"\bdemantel|\bproces\b|\bprison\b", re.I)
@@ -215,7 +220,7 @@ def organisations(title):
     t = plain(title)
     found = []
     for name, rx in ORGS:
-        if name in found or not rx.search(t):
+        if name in found or not any(not MALWARE_NAME.match(t, m.end()) for m in rx.finditer(t)):
             continue
         if name in VENDOR_LIKE and REPORT.search(t):
             continue
