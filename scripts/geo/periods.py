@@ -47,7 +47,8 @@ EVENT = re.compile(
 
 # --------------------------------------------------------------------------- API
 def api(host, **params):
-    params.update(format="json", formatversion="2", maxlag="5")
+    # Wikidata compte aussi le retard de son service de recherche, sans rapport avec nos quelques lectures
+    params.update(format="json", formatversion="2", maxlag="60" if "wikidata" in host else "5")
     url = f"https://{host}/w/api.php?" + urllib.parse.urlencode(params)
     for attempt in range(3):
         data = json.loads(bn.fetch(url))
