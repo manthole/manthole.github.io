@@ -1,0 +1,780 @@
+#!/usr/bin/env python3
+"""Génère la page « Géopolitique » du site : geopolitics/index.html et data/geo-archive.json.
+
+Lancé par GitHub Actions (toutes les 6 heures et à chaque publication), après la page Actus :
+1. télécharge les flux « monde » de médias internationaux de tous les continents ;
+2. garde les articles géopolitiques (guerres, diplomatie, élections, sanctions, manifestations…)
+   qui citent au moins un pays ou une organisation internationale ;
+3. fusionne avec l'archive déjà publiée sur le site (la mémoire de la semaine, sans commit) ;
+4. regroupe les articles qui racontent le même fait et classe les faits par nombre de médias ;
+5. retient 20 faits au plus sur 7 jours, avec au moins un fait par grande région du monde quand il
+   y en a un, 6 au plus par région et 3 au plus par pays ;
+6. écrit la page : titres, dates et liens seulement (le contenu reste chez les médias).
+
+Sécurité : les flux sont des données NON FIABLES (mêmes protections que build_news.py :
+taille et durée bornées, DTD refusées, tout le texte échappé, seuls les liens http(s) gardés).
+Une source en panne n'empêche jamais la publication.
+
+Usage : python3 scripts/geo/build_geo.py [--root .] [--offline]
+"""
+import argparse
+import concurrent.futures
+import datetime as dt
+import hashlib
+import json
+import math
+import re
+import sys
+import urllib.error
+import urllib.parse
+import xml.etree.ElementTree as ET
+from collections import Counter
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parent / "news"))
+import build_news as bn  # noqa: E402  (téléchargement, lecture des flux, langues, échappement)
+import countries as geo  # noqa: E402
+
+from build_news import L5, LD, LANGS, e, parse_date  # noqa: E402
+
+SITE = bn.SITE
+PAGE_URL = SITE + "/geopolitics/"
+ARCHIVE_URL = SITE + "/data/geo-archive.json"
+KEEP_DAYS = 10
+WEEK_DAYS = 7
+MAX_FACTS = 20
+MAX_PER_REGION = {"world": 3}   # 6 par défaut
+DEFAULT_PER_REGION = 6
+MAX_PER_COUNTRY = 3
+LINK_DAYS = 3        # écart maximal entre un article et le reste de son fait
+SIM_JOIN = 0.30      # similarité minimale pour rattacher un article à un fait
+SIM_MERGE = 0.42     # similarité minimale pour fusionner deux faits
+
+# Médias internationaux, flux « monde » en anglais (une seule langue : le regroupement compare
+# les mots des titres). « cc » : pays du média, affiché dans la liste des sources.
+SOURCES = [
+    {"id": "bbc", "name": "BBC News", "cc": "GB", "home": "https://www.bbc.com/news/world",
+     "feeds": ["https://feeds.bbci.co.uk/news/world/rss.xml"]},
+    {"id": "guardian", "name": "The Guardian", "cc": "GB", "home": "https://www.theguardian.com/world",
+     "feeds": ["https://www.theguardian.com/world/rss"]},
+    {"id": "aljazeera", "name": "Al Jazeera", "cc": "QA", "home": "https://www.aljazeera.com",
+     "feeds": ["https://www.aljazeera.com/xml/rss/all.xml"]},
+    {"id": "dw", "name": "DW", "cc": "DE", "home": "https://www.dw.com/en/world/s-1429",
+     "feeds": ["https://rss.dw.com/xml/rss-en-world"]},
+    {"id": "france24", "name": "France 24", "cc": "FR", "home": "https://www.france24.com/en/",
+     "feeds": ["https://www.france24.com/en/rss"]},
+    {"id": "lemonde", "name": "Le Monde (English)", "cc": "FR", "home": "https://www.lemonde.fr/en/international/",
+     "feeds": ["https://www.lemonde.fr/en/international/rss_full.xml"]},
+    {"id": "euronews", "name": "Euronews", "cc": None, "home": "https://www.euronews.com",
+     "feeds": ["https://www.euronews.com/rss?level=theme&name=news"]},
+    {"id": "npr", "name": "NPR", "cc": "US", "home": "https://www.npr.org/sections/world/",
+     "feeds": ["https://feeds.npr.org/1004/rss.xml"]},
+    {"id": "cbc", "name": "CBC News", "cc": "CA", "home": "https://www.cbc.ca/news/world",
+     "feeds": ["https://www.cbc.ca/webfeed/rss/rss-world"]},
+    {"id": "mercopress", "name": "MercoPress", "cc": "UY", "home": "https://en.mercopress.com",
+     "feeds": ["https://en.mercopress.com/rss/"]},
+    {"id": "africanews", "name": "Africanews", "cc": "CG", "home": "https://www.africanews.com",
+     "feeds": ["https://www.africanews.com/feed/rss"]},
+    {"id": "hindu", "name": "The Hindu", "cc": "IN", "home": "https://www.thehindu.com/news/international/",
+     "feeds": ["https://www.thehindu.com/news/international/feeder/default.rss"]},
+    {"id": "cna", "name": "CNA", "cc": "SG", "home": "https://www.channelnewsasia.com",
+     "feeds": ["https://www.channelnewsasia.com/api/v1/rss-outbound-feed?_format=xml&category=6511",
+               "https://www.channelnewsasia.com/api/v1/rss-outbound-feed?_format=xml&category=6311"]},
+    {"id": "yonhap", "name": "Yonhap", "cc": "KR", "home": "https://en.yna.co.kr",
+     "feeds": ["https://en.yna.co.kr/RSS/news.xml"]},
+    {"id": "japantimes", "name": "The Japan Times", "cc": "JP", "home": "https://www.japantimes.co.jp",
+     "feeds": ["https://www.japantimes.co.jp/feed/"]},
+    {"id": "rnz", "name": "RNZ", "cc": "NZ", "home": "https://www.rnz.co.nz/news/world",
+     "feeds": ["https://www.rnz.co.nz/rss/world.xml", "https://www.rnz.co.nz/rss/pacific.xml"]},
+    {"id": "un", "name": "UN News", "cc": None, "home": "https://news.un.org/en/",
+     "feeds": ["https://news.un.org/feed/subscribe/en/news/all/rss.xml"]},
+]
+SOURCE_NAMES = {s["id"]: s["name"] for s in SOURCES}
+PRIORITY = {s["id"]: i for i, s in enumerate(SOURCES)}
+
+# --------------------------------------------------------------------------- tri des articles
+# Rubriques sans rapport (adresse de l'article) : sport, culture, vidéos, galeries, tribunes…
+EXCLUDE_URL = re.compile(
+    r"/(?:sports?|football|soccer|cricket|tennis|golf|rugby|formula-?1|f1|motorsport|athletics|olympics?|"
+    r"lifestyle|lifeandstyle|life|life-and-style|culture|arts?|entertainment|music|film|films|movies?|tv|tv-and-radio|"
+    r"television|travel|food|fashion|style|books|games|gaming|science|weather|obituaries|crosswords?|"
+    r"quiz(?:zes)?|newsletters?|podcasts?|videos?|gallery|galleries|in-pictures|pictures|photos?|"
+    r"opinions?|commentisfree|comment|commentary|editorials?|letters|programmes?|programs?|audio|shows)(?:/|$)",
+    re.I)
+EXCLUDE_TITLE = re.compile(
+    r"^(?:photos?|in pictures|pictures|video|watch|listen|podcast|quiz|opinion|editorial|letters?|crossword)\b|"
+    r"\b(?:briefing|newsletter|week in pictures|the week in|recap|horoscope|live score)\b", re.I)
+SPORT = re.compile(
+    r"\b(?:football|soccer|premier league|champions league|la liga|serie a|bundesliga|nba|nfl|mlb|nhl|"
+    r"cricket|test match|t20|ipl|tennis|wimbledon|grand slam|golf|rugby|formula one|formula 1|grand prix|"
+    r"olympi\w*|paralympi\w*|athletics|marathon|boxing|ufc|cycling|tour de france|striker|midfielder|"
+    r"goalkeeper|keeper|transfer window|semi-final|quarter-final|matchday)\b", re.I)
+CULTURE = re.compile(
+    r"\b(?:film|movie|box office|actor|actress|singer|rapper|album|concert|oscars?|grammys?|celebrity|"
+    r"k-pop|netflix|hollywood|bollywood|fashion|recipe|restaurant|chef|horoscope)\b", re.I)
+# Ce qui fait un fait géopolitique : relations entre États, pouvoir, conflits, droits, frontières.
+GEO = re.compile(r"\b(?:" + "|".join([
+    r"wars?", r"wartime", r"warplanes?", r"warships?", r"ceasefires?", r"cease-fire", r"truce", r"armistice",
+    r"peace", r"talks", r"negotiat\w*", r"mediat\w*", r"summits?", r"treat(?:y|ies)", r"accords?", r"pacts?",
+    r"alliances?", r"all(?:y|ies)", r"sanction\w*", r"tariffs?", r"embargo\w*", r"export controls?",
+    r"trade (?:war|deal|talks|pact|dispute)", r"elections?", r"electoral", r"votes?", r"voted", r"voting",
+    r"voters?", r"ballots?", r"polls?", r"referendum\w*", r"president\w*", r"presidency", r"prime minister\w*",
+    r"premier", r"chancellor", r"ministers?", r"ministry", r"government\w*", r"cabinet", r"parliament\w*",
+    r"lawmakers?", r"legislat\w*", r"senate", r"senators?", r"congress\w*", r"opposition", r"coalition",
+    r"ruling party", r"juntas?", r"coups?", r"regimes?", r"dictator\w*", r"authoritarian\w*", r"martial law",
+    r"state of emergency", r"constitution\w*", r"impeach\w*", r"resign\w*", r"sworn in", r"inaugurat\w*",
+    r"military", r"army", r"armies", r"armed forces", r"troops?", r"soldiers?", r"navy", r"naval", r"air force",
+    r"missiles?", r"rockets?", r"drones?", r"air ?strikes?", r"strikes?", r"struck", r"bomb\w*", r"shelling",
+    r"artillery", r"offensive", r"invasion", r"invad\w*", r"occupation", r"occupied", r"annex\w*",
+    r"incursions?", r"rebels?", r"rebellion", r"militia\w*", r"militants?", r"insurgen\w*", r"jihadi\w*",
+    r"terror\w*", r"hostages?", r"captives?", r"prisoners?", r"detainees?", r"protest\w*", r"demonstrat\w*",
+    r"unrest", r"riots?", r"crackdown", r"dissidents?", r"activists?", r"diplomat\w*", r"embass(?:y|ies)",
+    r"ambassadors?", r"envoys?", r"foreign (?:minister|ministry|policy|secretary)", r"secretary of state",
+    r"nuclear", r"uranium", r"enrichment", r"warheads?", r"borders?", r"refugees?", r"migrants?", r"migration",
+    r"asylum", r"deport\w*", r"humanitarian", r"aid", r"famine", r"genocide", r"war crimes?", r"atrocit\w*",
+    r"massacres?", r"tribunal", r"indict\w*", r"extradit\w*", r"independence", r"separatis\w*", r"secession",
+    r"sovereign\w*", r"territor\w*", r"blockade", r"strait", r"espionage", r"spy", r"spies", r"spying",
+    r"assassinat\w*", r"leaders?", r"geopoliti\w*", r"clashes", r"fighting", r"conflicts?", r"combat",
+    r"front ?line", r"battles?", r"siege",
+    # français
+    r"guerre", r"cessez-le-feu", r"trêve", r"paix", r"pourparlers", r"négociation\w*", r"sommet", r"traité",
+    r"élection\w*", r"électora\w*", r"scrutin", r"président\w*", r"premier ministre", r"ministres?",
+    r"gouvernement\w*", r"parlement\w*", r"députés?", r"coup d'[ée]tat", r"junte", r"régime", r"armée",
+    r"militaires?", r"troupes", r"soldats", r"frappes?", r"bombard\w*", r"rebelles", r"milices?",
+    r"terroris\w*", r"otages?", r"prisonniers?", r"manifest\w*", r"ambassad\w*", r"nucléaire", r"frontières?",
+    r"réfugiés?", r"humanitaire", r"génocide", r"indépendance", r"souveraineté", r"conflits?", r"combats?",
+    r"affrontements?",
+]) + r")\b", re.I)
+LIVE = re.compile(r"\blive\b|/live/|en direct", re.I)
+SOFT_LEAD = re.compile(r"^(?:why|how|what|who|is|are|can|could|will|should)\b|\?|what we know|explained|explainer", re.I)
+
+TERM = re.compile(r"[a-z0-9][a-z0-9\-]{1,40}")
+STOP = set("""
+a an the of to in on at for from by with and or but as is are was were be been being has have had do does did it its
+this that these those after before over into about against via new more most than up out not no all any can could will
+would may might must says say said saying tell tells told report reports reported warn warns warned call calls called
+urge urges urged amid how why what who whom when where which while also just now still yet again back since during under
+between among across around near off per vs versus here there their them they he she his her him we our us you your me
+my mr mrs ms dr one two three four five six seven eight nine ten first second third last latest live update updates
+breaking video watch photos week weeks day days year years month months today yesterday tomorrow time times people
+news know want wants get gets got make makes made take takes took come comes came go goes went see seen set way part
+many much few other others some such own same top big biggest major key s t don won didn isn amp quot
+le la les un une des du de d l au aux et ou en dans sur par pour avec sans sous chez est sont ont été être plus moins
+qui que quoi dont où ce cet cette ces son sa ses leur leurs se ne pas après avant contre selon face entre lors depuis vers
+""".split())
+
+
+def stem(w):
+    """Racine grossière d'un mot en minuscules (strikes = strike, killed = kill, talks = talk)."""
+    if len(w) > 5 and w.endswith("ies"):
+        return w[:-3] + "y"
+    if len(w) > 5 and w.endswith(("ches", "shes", "sses", "xes")):
+        return w[:-2]
+    if len(w) > 6 and w.endswith("ing"):
+        return w[:-3]
+    if len(w) > 5 and w.endswith("ed") and not w.endswith("eed"):
+        return w[:-2] if not w.endswith("ied") else w[:-3] + "y"
+    if len(w) > 3 and w.endswith("s") and not w.endswith(("ss", "us", "is")):
+        return w[:-1]
+    return w
+
+
+def words(text):
+    """Mots significatifs, en minuscules, sans accents, ramenés à leur racine. Tous les mots sont
+    traités de la même façon, noms propres compris : certains médias écrivent leurs titres
+    Avec Une Majuscule À Chaque Mot, et les mots doivent se comparer d'un média à l'autre."""
+    out = []
+    for raw in re.findall(r"[A-Za-zÀ-ÿ0-9][A-Za-zÀ-ÿ0-9'’\-]*", text or ""):
+        raw = raw.replace("’", "'").split("'")[0].strip("-")  # Israel's -> Israel
+        w = geo.strip_accents(raw.lower())
+        if not TERM.fullmatch(w) or w in STOP or len(w) < 3 or w.isdigit():
+            continue
+        w = stem(w)
+        if w not in STOP:
+            out.append(w)
+    return out
+
+
+def excluded(title, url):
+    """Rubrique ou sujet hors géopolitique (sport, culture, vidéos, tribunes…)."""
+    try:
+        path = urllib.parse.urlsplit(url).path
+    except ValueError:
+        path = ""
+    return bool(EXCLUDE_URL.search(path) or EXCLUDE_TITLE.search(title) or SPORT.search(title) or CULTURE.search(title))
+
+
+def classify(title, summary, url):
+    """None si l'article n'est pas géopolitique, sinon les pays et organisations cités."""
+    if excluded(title, url):
+        return None
+    head = summary[:600]
+    ct, cs = geo.countries(title), geo.countries(head)
+    ot, os_ = geo.organisations(title), geo.organisations(head)
+    if not (ct or cs or ot or os_):
+        return None
+    if not (GEO.search(title) or GEO.search(summary[:500])):
+        return None
+    return {"cs": [c for c, _ in cs.most_common(6)], "os": os_[:4]}
+
+
+# --------------------------------------------------------------------------- lecture des flux
+RSS1 = "{http://purl.org/rss/1.0/}"
+
+
+def parse_feed(data):
+    out = bn.parse_feed(data)
+    if out:
+        return out
+    root = ET.fromstring(data)  # RSS 1.0 (RDF) : DTD déjà refusées par bn.parse_feed
+    for item in root.iter(RSS1 + "item"):
+        out.append((item.findtext(RSS1 + "title"), item.findtext(RSS1 + "link"),
+                    item.findtext(bn.DC + "date"), item.findtext(RSS1 + "description")))
+    return out
+
+
+def items_from_feed(source, data, now):
+    items = []
+    for title, link, date, summary in parse_feed(data):
+        title = bn.clean_text(title)
+        url = bn.safe_url(link)
+        d = parse_date(date)
+        if not title or not url or not d or d > now + dt.timedelta(days=1) or d < now - dt.timedelta(days=KEEP_DAYS):
+            continue
+        summary = bn.clean_text(summary, 1200)
+        tags = classify(title, summary, url)
+        if not tags:
+            continue
+        # du résumé, on ne garde que des faits extraits : pays, organisations, quelques mots-clés
+        tw = set(words(title))
+        terms = []
+        for w in words(summary[:600]):
+            if w not in tw and w not in terms:
+                terms.append(w)
+        items.append({"id": hashlib.sha1(url.encode()).hexdigest()[:16], "title": title, "url": url,
+                      "source": source["id"], "date": d.isoformat(timespec="seconds"), **tags, "ts": terms[:20]})
+    return items
+
+
+
+
+def valid_item(x):
+    return (isinstance(x, dict) and isinstance(x.get("id"), str) and re.fullmatch(r"[0-9a-f]{16}", x["id"])
+            and isinstance(x.get("title"), str) and 0 < len(x["title"]) <= 400 and bn.safe_url(x.get("url"))
+            and x.get("source") in SOURCE_NAMES and parse_date(x.get("date"))
+            and isinstance(x.get("cs"), list) and all(isinstance(c, str) and c in geo.COUNTRIES for c in x["cs"])
+            and isinstance(x.get("os"), list) and all(isinstance(o, str) and o in geo.ORG_REGION for o in x["os"])
+            and isinstance(x.get("ts"), list) and all(isinstance(t, str) and TERM.fullmatch(t) for t in x["ts"]))
+
+
+def merge(archive, fresh, now):
+    by_id = {}
+    for x in archive:
+        if valid_item(x):
+            by_id[x["id"]] = x
+    for x in fresh:
+        by_id[x["id"]] = x
+    limit = now - dt.timedelta(days=KEEP_DAYS)
+    kept = []
+    for x in by_id.values():
+        d = parse_date(x["date"])
+        # les règles de tri s'appliquent aussi à l'archive : une règle ajoutée nettoie l'historique
+        if d >= limit and not excluded(x["title"], x["url"]):
+            kept.append(x)
+    kept.sort(key=lambda x: x["date"], reverse=True)
+    return kept[:8000]
+
+
+# --------------------------------------------------------------------------- regroupement par fait
+def title_countries(x):
+    if "_ct" not in x:
+        x["_ct"] = geo.countries(x["title"])
+        x["_ot"] = geo.organisations(x["title"])
+    return x["_ct"]
+
+
+def features(x):
+    """Mots pondérés d'un article : titre (2), mots-clés du résumé (1), pays et organisations."""
+    f = Counter()
+    for w in words(x["title"]):
+        f[w] = 2.0
+    for w in x.get("ts", []):
+        f[w] = max(f[w], 1.0)
+    for c in title_countries(x):
+        f["#" + c] = 1.5
+    for c in x.get("cs", []):
+        f["#" + c] = max(f["#" + c], 0.75)
+    for o in x["_ot"] + x.get("os", []):
+        f["@" + o] = 1.0
+    return f
+
+
+def _norm(v):
+    return math.sqrt(sum(a * a for a in v.values())) or 1.0
+
+
+def _cos(a, na, b, nb):
+    if len(a) > len(b):
+        a, b, na, nb = b, a, nb, na
+    return sum(v * b.get(k, 0.0) for k, v in a.items()) / (na * nb)
+
+
+def cluster(items):
+    """Regroupe les articles d'un même fait. Chaque article rejoint le fait le plus proche
+    (similarité cosinus des mots pondérés par leur rareté dans la semaine) s'il dépasse SIM_JOIN
+    et date de moins de LINK_DAYS jours ; sinon il ouvre un nouveau fait. Puis les faits très
+    proches sont fusionnés (un même fait raconté avec d'autres mots selon les jours)."""
+    items = sorted(items, key=lambda x: x["date"])
+    n = len(items)
+    feats = [features(x) for x in items]
+    df = Counter()
+    for f in feats:
+        df.update(f.keys())
+    idf = {t: math.log((1 + n) / (1 + c)) + 1 for t, c in df.items()}
+    common = max(4, 0.2 * n)  # mots trop fréquents : ils ne servent pas à trouver des candidats
+    vecs = []
+    for f in feats:
+        v = {t: w * idf[t] for t, w in f.items()}
+        nv = _norm(v)
+        vecs.append({t: w / nv for t, w in v.items()})
+    dates = [parse_date(x["date"]) for x in items]
+
+    groups = []   # {"members": [i…], "sum": {…}, "last": date}
+    index = {}
+    for i, v in enumerate(vecs):
+        cands = set()
+        for t in v:
+            if df[t] <= common:
+                cands.update(index.get(t, ()))
+        best, best_sim = None, 0.0
+        for g in cands:
+            G = groups[g]
+            if (dates[i] - G["last"]).total_seconds() > LINK_DAYS * 86400:
+                continue
+            s = _cos(v, 1.0, G["sum"], _norm(G["sum"]))
+            if s > best_sim:
+                best, best_sim = g, s
+        if best is not None and best_sim >= SIM_JOIN:
+            G = groups[best]
+            G["members"].append(i)
+            for t, w in v.items():
+                G["sum"][t] = G["sum"].get(t, 0.0) + w
+            G["last"] = max(G["last"], dates[i])
+            g = best
+        else:
+            groups.append({"members": [i], "sum": dict(v), "first": dates[i], "last": dates[i]})
+            g = len(groups) - 1
+        for t in v:
+            if df[t] <= common:
+                index.setdefault(t, set()).add(g)
+
+    # fusion des faits très proches (union-find), seulement entre faits qui partagent un mot rare
+    parent = list(range(len(groups)))
+
+    def find(a):
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+
+    norms = [_norm(G["sum"]) for G in groups]
+    seen = set()
+    for t, gs in index.items():
+        gs = sorted(gs)
+        if len(gs) < 2 or len(gs) > 60:
+            continue
+        for a in range(len(gs)):
+            for b in range(a + 1, len(gs)):
+                p, q = gs[a], gs[b]
+                if (p, q) in seen:
+                    continue
+                seen.add((p, q))
+                A, B = groups[p], groups[q]
+                gap = max((A["first"] - B["last"]).total_seconds(), (B["first"] - A["last"]).total_seconds())
+                if gap > LINK_DAYS * 86400 or find(p) == find(q):
+                    continue
+                if _cos(A["sum"], norms[p], B["sum"], norms[q]) >= SIM_MERGE:
+                    parent[find(p)] = find(q)
+    merged = {}
+    for g, G in enumerate(groups):
+        merged.setdefault(find(g), []).extend(G["members"])
+    return [describe([items[i] for i in sorted(ms)], [vecs[i] for i in sorted(ms)]) for ms in merged.values()]
+
+
+def describe(members, vecs):
+    """Un fait : sources distinctes, dates, pays concernés, région, titre affiché."""
+    total = {}
+    for v in vecs:
+        for t, w in v.items():
+            total[t] = total.get(t, 0.0) + w
+    nt = _norm(total)
+    sources, seen = [], set()
+    for m in sorted(members, key=lambda x: (PRIORITY.get(x["source"], 99), x["date"])):
+        name = SOURCE_NAMES[m["source"]]
+        if name not in seen:
+            seen.add(name)
+            sources.append(m)
+    weights, orgs = Counter(), Counter()
+    for m in members:
+        for c, k in title_countries(m).items():
+            weights[c] += 2 * min(k, 2)
+        for c in m.get("cs", []):
+            weights[c] += 1
+        for o in m["_ot"] + m.get("os", []):
+            orgs[o] += 1
+    involved = []
+    if weights:
+        top = weights.most_common(1)[0][1]
+        involved = [c for c, w in weights.most_common() if w >= 0.3 * top][:4]
+    # les États-Unis agissent partout : quand un autre pays est concerné, c'est lui qui situe le fait
+    core = [c for c in involved if c != "US"] or involved
+    region = geo.WORLD
+    if core:
+        by_region = Counter()
+        for c in core:
+            by_region[geo.COUNTRIES[c]] += weights[c]
+        ranked = by_region.most_common()
+        region = ranked[0][0]
+        if len(ranked) > 1 and ranked[1][1] >= 0.8 * ranked[0][1]:
+            region = geo.WORLD
+    elif orgs:
+        region = geo.ORG_REGION[orgs.most_common(1)[0][0]]
+
+    def lead_score(pair):
+        m, v = pair
+        s = _cos(v, 1.0, total, nt)
+        if LIVE.search(m["title"]) or LIVE.search(m["url"]):
+            s -= 0.5
+        if SOFT_LEAD.search(m["title"]):
+            s -= 0.2
+        if len(m["title"]) > 140:
+            s -= 0.1
+        return (s, -PRIORITY.get(m["source"], 99))
+
+    lead = max(zip(members, vecs), key=lead_score)[0]
+    return {
+        "lead": lead,
+        "members": sorted(members, key=lambda x: x["date"]),
+        "sources": sources,
+        "countries": involved,
+        "primary": core[0] if core else None,
+        "region": region,
+        "orgs": [o for o, _ in orgs.most_common(3)],
+        "first": min(m["date"] for m in members),
+        "date": max(m["date"] for m in members),
+        "geo_title": any(GEO.search(m["title"]) for m in members),
+    }
+
+
+def rank_key(c):
+    return (len(c["sources"]), len(c["members"]), c["date"])
+
+
+def select(facts, limit=MAX_FACTS):
+    """Au plus `limit` faits : d'abord le plus repris de chaque région (pour couvrir tous les
+    continents), puis les plus repris, sans dépasser 6 faits par région ni 3 par pays."""
+    ranked = sorted(facts, key=rank_key, reverse=True)
+    chosen, per_region, per_country = [], Counter(), Counter()
+
+    def fits(c):
+        cap = MAX_PER_REGION.get(c["region"], DEFAULT_PER_REGION)
+        return per_region[c["region"]] < cap and (c["primary"] is None or per_country[c["primary"]] < MAX_PER_COUNTRY)
+
+    def take(c):
+        chosen.append(c)
+        per_region[c["region"]] += 1
+        if c["primary"]:
+            per_country[c["primary"]] += 1
+
+    for region in geo.REGIONS:
+        for c in ranked:
+            # un fait repris par un seul média suffit pour représenter une région, si son titre
+            # parle bien de géopolitique
+            if c["region"] == region and (len(c["sources"]) >= 2 or c["geo_title"]):
+                take(c)
+                break
+        if len(chosen) >= limit:
+            break
+    for c in ranked:
+        if len(chosen) >= limit:
+            break
+        if c in chosen or len(c["sources"]) < 2 or not fits(c):
+            continue
+        take(c)
+    return sorted(chosen, key=rank_key, reverse=True)
+
+
+# --------------------------------------------------------------------------- page
+REGION_NAMES = {
+    "eu": ("Europe", "Europe", "Europa", "Europa", "Europa", "Европа"),
+    "mena": ("Moyen-Orient et Afrique du Nord", "Middle East and North Africa", "Oriente Medio y Norte de África",
+             "Médio Oriente e Norte de África", "Naher Osten und Nordafrika", "Ближний Восток и Северная Африка"),
+    "af": ("Afrique subsaharienne", "Sub-Saharan Africa", "África subsahariana", "África Subsariana",
+           "Subsahara-Afrika", "Африка южнее Сахары"),
+    "as": ("Asie", "Asia", "Asia", "Ásia", "Asien", "Азия"),
+    "na": ("Amérique du Nord", "North America", "América del Norte", "América do Norte", "Nordamerika", "Северная Америка"),
+    "la": ("Amérique latine et Caraïbes", "Latin America and the Caribbean", "América Latina y el Caribe",
+           "América Latina e Caraíbas", "Lateinamerika und Karibik", "Латинская Америка и Карибы"),
+    "oc": ("Océanie", "Oceania", "Oceanía", "Oceânia", "Ozeanien", "Океания"),
+    "world": ("Monde", "World", "Mundo", "Mundo", "Welt", "Мир"),
+}
+# étiquette courte, dans chaque ligne
+REGION_SHORT = dict(REGION_NAMES, **{
+    "mena": ("Moyen-Orient", "Middle East", "Oriente Medio", "Médio Oriente", "Nahost", "Ближний Восток"),
+    "af": ("Afrique", "Africa", "África", "África", "Afrika", "Африка"),
+    "la": ("Amérique latine", "Latin America", "América Latina", "América Latina", "Lateinamerika", "Латинская Америка"),
+})
+_NAMES = None
+
+
+def country_name(cc):
+    global _NAMES
+    if _NAMES is None:
+        try:
+            _NAMES = json.loads((HERE / "country_names.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            _NAMES = {}
+    n = _NAMES.get(cc) or {}
+    return LD({x: e(n.get(x) or n.get("en") or cc) for x in LANGS})
+
+
+def flag(cc, root):
+    f = cc.lower()
+    if not re.fullmatch(r"[a-z]{2}", f) or not (root / "flags" / "4x3" / f"{f}.svg").exists():
+        return ""
+    return f'<img class="geo-flag" src="/flags/4x3/{f}.svg" alt="" width="20" height="15" loading="lazy" decoding="async">'
+
+
+def short_day(iso):
+    d = parse_date(iso)
+    return d.astimezone(bn.PARIS).strftime("%d/%m") if d else ""
+
+
+def span_days(c):
+    a, b = short_day(c["first"]), short_day(c["date"])
+    return a if a == b else f"{a} → {b}"
+
+
+def n_media(n):
+    s = "s" if n > 1 else ""
+    return LD({"fr": f"{n} média{s}", "en": f"{n} outlet{s}", "es": f"{n} medio{s}", "pt": f"{n} meio{s}",
+               "de": f"{n} Medi{'en' if n > 1 else 'um'}", "ru": f"{n} СМИ"})
+
+
+def render_fact(c, root):
+    lead = c["lead"]
+    region = c["region"]
+    places = "".join(f'<span class="geo-country">{flag(cc, root)}{country_name(cc)}</span>' for cc in c["countries"])
+    srcs = " · ".join(bn.link(s["url"], SOURCE_NAMES[s["source"]]) for s in c["sources"])
+    title = bn.safe_url(lead["url"])
+    title_html = (f'<a class="geo-title" href="{e(title)}" rel="noopener nofollow" target="_blank">{e(lead["title"])}</a>'
+                  if title else f'<span class="geo-title">{e(lead["title"])}</span>')
+    return (f'<li class="news-row geo-row geo-row--{region}" data-region="{region}">'
+            f'<span class="geo-row__head"><span class="news-date">{span_days(c)}</span> '
+            f'<span class="news-kind">{L5(*REGION_SHORT[region])}</span> '
+            f'<span class="geo-countries">{places}</span></span>'
+            f'{title_html}'
+            f'<span class="news-meta"><span class="news-count">{n_media(len(c["sources"]))}</span> {srcs}</span></li>')
+
+
+def render_filter(facts):
+    counts = Counter(c["region"] for c in facts)
+    label = L5("Tout", "All", "Todo", "Tudo", "Alle", "Все")
+    out = [f'<button type="button" class="news-chip" data-geo-region="all" aria-pressed="true">{label} '
+           f'<span class="geo-chip__n">{len(facts)}</span></button>']
+    for r in geo.REGIONS + (geo.WORLD,):
+        if counts[r]:
+            out.append(f'<button type="button" class="news-chip geo-row--{r}" data-geo-region="{r}" aria-pressed="false">'
+                       f'{L5(*REGION_NAMES[r])} <span class="geo-chip__n">{counts[r]}</span></button>')
+    label = L5("Filtrer par région", "Filter by region", "Filtrar por región", "Filtrar por região",
+               "Nach Region filtern", "Фильтр по региону")
+    return (f'<div class="geo-filter" role="group" aria-labelledby="geo-filter-label">'
+            f'<span class="sr-only" id="geo-filter-label">{label}</span>{"".join(out)}</div>')
+
+
+def build_body(facts, archive, status, now, root):
+    updated = now.astimezone(bn.PARIS).strftime("%d/%m/%Y %H:%M")
+    start, end = bn.long_day((now - dt.timedelta(days=WEEK_DAYS)).isoformat()), bn.long_day(now.isoformat())
+    period = LD({"fr": f"Du {start['fr']} au {end['fr']}", "en": f"From {start['en']} to {end['en']}",
+                 "es": f"Del {start['es']} al {end['es']}", "pt": f"De {start['pt']} a {end['pt']}",
+                 "de": f"Vom {start['de']} bis {end['de']}", "ru": f"С {start['ru']} по {end['ru']}"})
+    oldest = min((x["date"] for x in archive), default=None)
+    history = ""
+    if oldest and parse_date(oldest) > now - dt.timedelta(days=WEEK_DAYS - 0.5):
+        d0 = bn.day(oldest)
+        history = '<p class="tools-theme__desc">' + LD({
+            "fr": f"Historique depuis le {d0} : la semaine se complète au fil des mises à jour.",
+            "en": f"History since {d0}: the week fills up with each update.",
+            "es": f"Historial desde el {d0}: la semana se completa con cada actualización.",
+            "pt": f"Histórico desde {d0}: a semana completa-se a cada atualização.",
+            "de": f"Verlauf seit dem {d0}: Die Woche füllt sich mit jeder Aktualisierung.",
+            "ru": f"История с {d0}: неделя заполняется с каждым обновлением."}) + "</p>"
+    rows = "".join(render_fact(c, root) for c in facts)
+    listing = (f'<ol class="news-list geo-list">{rows}</ol>' if facts else '<p class="news-empty">' + L5(
+        "Pas encore assez d'articles pour cette semaine.", "Not enough articles for this week yet.",
+        "Todavía no hay suficientes artículos para esta semana.", "Ainda não há artigos suficientes para esta semana.",
+        "Noch nicht genug Artikel für diese Woche.", "Пока недостаточно статей за эту неделю.") + "</p>")
+
+    def src_line(s):
+        where = f" ({country_name(s['cc'])})" if s.get("cc") else ""
+        ok = "✓" if status.get(s["id"]) == "ok" else L5(
+            "indisponible lors de la dernière mise à jour", "unavailable at last update",
+            "no disponible en la última actualización", "indisponível na última atualização",
+            "bei der letzten Aktualisierung nicht erreichbar", "недоступен при последнем обновлении")
+        return f"<li>{bn.link(s['home'], s['name'])}{where} — {ok}</li>"
+
+    src_list = "".join(src_line(s) for s in SOURCES)
+    regions = ", ".join(f"{REGION_NAMES[r][0]}" for r in geo.REGIONS)
+    return f"""<p class="tools-intro">{LD({
+        "fr": "Les faits géopolitiques marquants des 7 derniers jours, dans le monde entier : une vingtaine au plus, choisis automatiquement d'après le nombre de médias internationaux qui en parlent, avec au moins un fait par grande région du monde quand il y en a un. Mise à jour toutes les 6 heures.",
+        "en": "The key geopolitical events of the last 7 days, worldwide: twenty at most, picked automatically by how many international outlets cover them, with at least one event per major world region when there is one. Updated every 6 hours.",
+        "es": "Los hechos geopolíticos más destacados de los últimos 7 días, en todo el mundo: una veintena como máximo, elegidos automáticamente según el número de medios internacionales que los cubren, con al menos un hecho por gran región del mundo cuando lo hay. Actualizado cada 6 horas.",
+        "pt": "Os factos geopolíticos mais marcantes dos últimos 7 dias, no mundo inteiro: uma vintena no máximo, escolhidos automaticamente pelo número de meios internacionais que os cobrem, com pelo menos um facto por grande região do mundo quando existe. Atualizado a cada 6 horas.",
+        "de": "Die wichtigsten geopolitischen Ereignisse der letzten 7 Tage weltweit: höchstens zwanzig, automatisch danach ausgewählt, wie viele internationale Medien darüber berichten, mit mindestens einem Ereignis pro Weltregion, wenn es eines gibt. Alle 6 Stunden aktualisiert.",
+        "ru": "Главные геополитические события последних 7 дней по всему миру: не больше двадцати, отобранных автоматически по числу международных СМИ, которые о них пишут, и хотя бы по одному на каждый крупный регион мира, если такое событие есть. Обновление каждые 6 часов."})}</p>
+<p class="news-updated">{bn.L("Dernière mise à jour", "Last update")} : {e(updated)} ({bn.L("heure de Paris", "Paris time")}) · {period}</p>
+{render_filter(facts) if facts else ""}
+
+<section class="news-section">
+  <h3>{L5("Les faits de la semaine", "This week's events", "Los hechos de la semana", "Os factos da semana", "Die Ereignisse der Woche", "События недели")}</h3>
+  <p class="tools-theme__desc">{LD({
+      "fr": "Classés par nombre de médias qui en parlent. Les titres sont ceux des articles, dans leur langue de publication (l'anglais) ; le titre ouvre l'article, les autres médias sont en dessous.",
+      "en": "Ranked by how many outlets cover them. Headlines are the articles' own, in their language of publication (English); the headline opens the article, the other outlets are listed below.",
+      "es": "Ordenados por número de medios que los cubren. Los titulares son los de los artículos, en su idioma de publicación (inglés); el titular abre el artículo y los demás medios aparecen debajo.",
+      "pt": "Ordenados pelo número de meios que os cobrem. Os títulos são os dos artigos, na língua de publicação (inglês); o título abre o artigo e os outros meios aparecem por baixo.",
+      "de": "Sortiert danach, wie viele Medien berichten. Die Überschriften stammen aus den Artikeln, in ihrer Erscheinungssprache (Englisch); die Überschrift öffnet den Artikel, die anderen Medien stehen darunter.",
+      "ru": "Отсортированы по числу СМИ, которые о них пишут. Заголовки взяты из статей, на языке публикации (английском); заголовок открывает статью, остальные СМИ указаны ниже."})}</p>
+  {history}
+  {listing}
+</section>
+
+<section class="news-section">
+  <h3>{bn.L("Sources et méthode", "Sources and method")}</h3>
+  <ul class="news-sources-list">{src_list}</ul>
+  <p class="tools-theme__desc">{LD({
+      "fr": "Un article est retenu s'il parle de pouvoir ou de relations entre États (guerre et cessez-le-feu, diplomatie, élections, sanctions, manifestations, coups d'État, migrations…) et s'il cite au moins un pays ou une organisation internationale. Le sport, la culture, les tribunes et les faits divers sans dimension politique sont écartés.",
+      "en": "An article is kept if it is about power or relations between states (war and ceasefires, diplomacy, elections, sanctions, protests, coups, migration…) and names at least one country or international organisation. Sport, culture, opinion pieces and news items with no political dimension are left out.",
+      "es": "Un artículo se conserva si trata del poder o de las relaciones entre Estados (guerra y alto el fuego, diplomacia, elecciones, sanciones, protestas, golpes de Estado, migraciones…) y cita al menos un país u organización internacional. Se descartan el deporte, la cultura, las tribunas y los sucesos sin dimensión política.",
+      "pt": "Um artigo é mantido se falar de poder ou de relações entre Estados (guerra e cessar-fogo, diplomacia, eleições, sanções, protestos, golpes de Estado, migrações…) e citar pelo menos um país ou organização internacional. O desporto, a cultura, os artigos de opinião e os casos sem dimensão política ficam de fora.",
+      "de": "Ein Artikel wird aufgenommen, wenn es um Macht oder um Beziehungen zwischen Staaten geht (Krieg und Waffenruhe, Diplomatie, Wahlen, Sanktionen, Proteste, Putsche, Migration …) und er mindestens ein Land oder eine internationale Organisation nennt. Sport, Kultur, Meinungsbeiträge und Meldungen ohne politische Dimension bleiben außen vor.",
+      "ru": "Статья учитывается, если речь идёт о власти или отношениях между государствами (война и прекращение огня, дипломатия, выборы, санкции, протесты, перевороты, миграция…) и в ней названа хотя бы одна страна или международная организация. Спорт, культура, мнения и происшествия без политического измерения не учитываются."})}</p>
+  <p class="tools-theme__desc">{LD({
+      "fr": f"Les articles qui racontent le même fait sont regroupés d'après les mots, les noms et les pays qu'ils ont en commun ; un fait repris par des médias différents est classé plus haut. Pour couvrir tous les pays, chaque grande région ({regions}) a au moins un fait quand il y en a un, aucune région ne dépasse {DEFAULT_PER_REGION} faits et aucun pays {MAX_PER_COUNTRY}.",
+      "en": f"Articles telling the same story are grouped by the words, names and countries they share; a story covered by different outlets ranks higher. To cover every country, each major region ({', '.join(REGION_NAMES[r][1] for r in geo.REGIONS)}) gets at least one event when there is one, no region gets more than {DEFAULT_PER_REGION} events and no country more than {MAX_PER_COUNTRY}.",
+      "es": f"Los artículos que cuentan el mismo hecho se agrupan según las palabras, los nombres y los países que comparten; un hecho cubierto por medios distintos sube en la clasificación. Para cubrir todos los países, cada gran región ({', '.join(REGION_NAMES[r][2] for r in geo.REGIONS)}) tiene al menos un hecho cuando lo hay, ninguna región supera los {DEFAULT_PER_REGION} hechos y ningún país los {MAX_PER_COUNTRY}.",
+      "pt": f"Os artigos que contam o mesmo facto são agrupados pelas palavras, nomes e países que partilham; um facto coberto por meios diferentes sobe na classificação. Para cobrir todos os países, cada grande região ({', '.join(REGION_NAMES[r][3] for r in geo.REGIONS)}) tem pelo menos um facto quando existe, nenhuma região passa de {DEFAULT_PER_REGION} factos e nenhum país de {MAX_PER_COUNTRY}.",
+      "de": f"Artikel über dasselbe Ereignis werden nach gemeinsamen Wörtern, Namen und Ländern gruppiert; ein Ereignis, über das verschiedene Medien berichten, steht weiter oben. Damit alle Länder vorkommen, erhält jede Weltregion ({', '.join(REGION_NAMES[r][4] for r in geo.REGIONS)}) mindestens ein Ereignis, wenn es eines gibt, keine Region mehr als {DEFAULT_PER_REGION} und kein Land mehr als {MAX_PER_COUNTRY}.",
+      "ru": f"Статьи об одном и том же событии группируются по общим словам, именам и странам; событие, о котором пишут разные СМИ, поднимается выше. Чтобы охватить все страны, каждый крупный регион ({', '.join(REGION_NAMES[r][5] for r in geo.REGIONS)}) получает хотя бы одно событие, если оно есть, ни один регион — больше {DEFAULT_PER_REGION}, ни одна страна — больше {MAX_PER_COUNTRY}."})}</p>
+  <p class="tools-theme__desc">{LD({
+      "fr": "Sélection automatique, sans avis ni commentaire : les médias couvrent certaines régions plus que d'autres (le quota par région compense en partie ce biais) et le regroupement peut se tromper. Les titres et les liens sont ceux des médias ; vérifie toujours auprès des sources.",
+      "en": "Automatic selection, with no opinion or commentary: outlets cover some regions more than others (the per-region quota partly offsets this bias) and the grouping can be wrong. Headlines and links are the outlets' own; always check the sources.",
+      "es": "Selección automática, sin opinión ni comentario: los medios cubren unas regiones más que otras (la cuota por región compensa en parte ese sesgo) y la agrupación puede equivocarse. Los titulares y enlaces son de los medios; verifica siempre en las fuentes.",
+      "pt": "Seleção automática, sem opinião nem comentário: os meios cobrem umas regiões mais do que outras (a quota por região compensa em parte esse enviesamento) e o agrupamento pode enganar-se. Os títulos e as ligações são dos meios; verifica sempre nas fontes.",
+      "de": "Automatische Auswahl, ohne Meinung oder Kommentar: Medien berichten über manche Regionen mehr als über andere (die Quote pro Region gleicht das teilweise aus), und die Gruppierung kann sich irren. Überschriften und Links stammen von den Medien; prüfe immer die Quellen.",
+      "ru": "Автоматический отбор, без мнений и комментариев: СМИ освещают одни регионы больше других (квота по регионам частично это компенсирует), а группировка может ошибаться. Заголовки и ссылки принадлежат СМИ; всегда проверяй источники."})}</p>
+</section>"""
+
+
+TITLE_TAG = ('<title data-fr="Géopolitique :: Manthole — Blog" data-es="Geopolítica :: Manthole — Blog" '
+             'data-pt="Geopolítica :: Manthole — Blog" data-de="Geopolitik :: Manthole — Blog" '
+             'data-ru="Геополитика :: Manthole — Blog">Geopolitics :: Manthole — Blog</title>')
+DESC = ("Geopolitics of the week: up to twenty key events worldwide, picked automatically from international "
+        "outlets on every continent, updated every 6 hours.")
+
+
+def retarget(template, body):
+    s = re.sub(r"<title[^>]*>.*?</title>", lambda m: TITLE_TAG, template, count=1, flags=re.S)
+    for attr in ['name="description"', 'itemprop="description"', 'name="twitter:description"', 'property="og:description"']:
+        s = re.sub(rf'(<meta {attr} content=")[^"]*(")', lambda m: m.group(1) + DESC + m.group(2), s, count=1)
+    for attr in ['itemprop="name"', 'name="twitter:title"', 'property="og:title"']:
+        s = re.sub(rf'(<meta {attr} content=")[^"]*(")', lambda m: m.group(1) + "Geopolitics" + m.group(2), s, count=1)
+    s = re.sub(r'<link rel="canonical" href="[^"]*" />', f'<link rel="canonical" href="{PAGE_URL}" />', s, count=1)
+    s = re.sub(r'<meta property="og:url" content="[^"]*" />', f'<meta property="og:url" content="{PAGE_URL}" />', s, count=1)
+    head = L5("Géopolitique", "Geopolitics", "Geopolítica", "Geopolítica", "Geopolitik", "Геополитика")
+    main = f"""<main class="post">
+        <article>
+            <h2 class="post-title"><a href="{PAGE_URL}">{head}</a></h2>
+            <div class="post-content">
+{body}
+            </div>
+        </article>
+    </main>"""
+    s = re.sub(r'<main class="post"[^>]*>.*?</main>', lambda m: main, s, count=1, flags=re.S)
+    return s.replace("</body>", '<script src="/js/geo.js" defer></script>\n</body>', 1)
+
+
+# --------------------------------------------------------------------------- programme principal
+def fetch_source(src, now):
+    got, errors = [], []
+    for url in src["feeds"]:
+        try:
+            got += items_from_feed(src, bn.fetch(url), now)
+        except Exception as exc:  # une source en panne n'arrête rien
+            errors.append(f"{type(exc).__name__}: {str(exc)[:100]}")
+    ok = len(errors) < len(src["feeds"])
+    return src, got, ok, errors
+
+
+def week_facts(items, now):
+    since = now - dt.timedelta(days=WEEK_DAYS)
+    week = [x for x in items if parse_date(x["date"]) >= since]
+    return week, cluster(week)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--root", default=".")
+    ap.add_argument("--offline", action="store_true", help="aucun accès réseau (page de secours, tests)")
+    args = ap.parse_args(argv)
+    root = Path(args.root)
+    now = dt.datetime.now(dt.timezone.utc)
+    status, fresh, archive = {}, [], []
+    if not args.offline:
+        # Même règle que la page Actus : une 404 = première exécution ; toute autre erreur arrête
+        # tout, pour ne jamais publier une archive vide par accident.
+        try:
+            data = json.loads(bn.fetch(ARCHIVE_URL))
+            archive = data.get("items", []) if isinstance(data, dict) else []
+            print(f"archive publiée : {len(archive)} articles")
+        except urllib.error.HTTPError as exc:
+            if exc.code != 404:
+                print(f"archive publiée inaccessible (HTTP {exc.code}) : arrêt pour ne pas perdre l'historique")
+                return 1
+            print("pas encore d'archive publiée : première exécution")
+        with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+            for src, got, ok, errors in pool.map(lambda s: fetch_source(s, now), SOURCES):
+                fresh += got
+                status[src["id"]] = "ok" if ok else "erreur"
+                print(f"{'ok ' if ok else 'ERR'}   {src['name']:<20} {len(got)} article(s) retenu(s)"
+                      + (f"  [{' ; '.join(errors)}]" if errors else ""))
+    items = merge(archive, fresh, now)
+    week, facts = week_facts(items, now)
+    chosen = select(facts)
+    template = (root / "about" / "index.html").read_text(encoding="utf-8")
+    page = retarget(template, build_body(chosen, items, status, now, root))
+    out = root / "geopolitics" / "index.html"
+    out.parent.mkdir(exist_ok=True)
+    out.write_text(page, encoding="utf-8")
+    (root / "data").mkdir(exist_ok=True)
+    clean = [{k: v for k, v in x.items() if not k.startswith("_")} for x in items]
+    (root / "data" / "geo-archive.json").write_text(
+        json.dumps({"updated": now.isoformat(timespec="seconds"), "items": clean}, ensure_ascii=False,
+                   separators=(",", ":")), encoding="utf-8")
+    # journal du build : de quoi vérifier le tri et le regroupement sur les vraies données
+    per_region = Counter(c["region"] for c in facts if len(c["sources"]) >= 2)
+    print(f"semaine : {len(week)} articles, {len(facts)} faits dont {sum(per_region.values())} repris par "
+          f"2 médias ou plus ({', '.join(f'{r} {n}' for r, n in per_region.most_common())})")
+    for c in chosen:
+        print(f"  {span_days(c):<14} {c['region']:<5} {','.join(c['countries']) or '-':<12} "
+              f"{len(c['sources'])} médias  {c['lead']['title'][:100]}")
+        for m in c["members"][:8]:
+            if m is not c["lead"]:
+                print(f"{'':>24}· {SOURCE_NAMES[m['source']]:<14} {m['title'][:90]}")
+    print(f"page écrite : {out} ({len(chosen)} faits, {len(items)} articles en archive)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

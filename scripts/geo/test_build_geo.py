@@ -1,0 +1,234 @@
+"""Tests du générateur de la page Géopolitique (bibliothèque standard seule).
+
+python3 -m unittest scripts/geo/test_build_geo.py
+"""
+import datetime as dt
+import hashlib
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import build_geo as bg  # noqa: E402
+import countries as geo  # noqa: E402
+
+ROOT = HERE.parent.parent
+NOW = dt.datetime(2026, 12, 27, 12, 0, tzinfo=dt.timezone.utc)
+
+
+def item(title, source, hours_ago=1, summary="", url=None):
+    url = url or f"https://example.org/{source}/{hashlib.sha1(title.encode()).hexdigest()[:10]}"
+    tags = bg.classify(title, summary, url)
+    assert tags is not None, title
+    tw = set(bg.words(title))
+    terms = [w for w in dict.fromkeys(bg.words(summary)) if w not in tw][:20]
+    return {"id": hashlib.sha1(url.encode()).hexdigest()[:16], "title": title, "url": url, "source": source,
+            "date": (NOW - dt.timedelta(hours=hours_ago)).isoformat(timespec="seconds"), **tags, "ts": terms}
+
+
+class Countries(unittest.TestCase):
+    def cc(self, text):
+        return set(geo.countries(text))
+
+    def test_names_adjectives_places_people(self):
+        self.assertEqual(self.cc("Israeli strike kills Hezbollah commander near Beirut"), {"IL", "LB"})
+        self.assertEqual(self.cc("Kremlin rejects Kyiv's proposal"), {"RU", "UA"})
+        self.assertEqual(self.cc("US-led coalition; pro-Russian rally"), {"US", "RU"})
+        self.assertEqual(self.cc("l'armée israélienne frappe le Liban"), {"IL", "LB"})
+        self.assertEqual(self.cc("manifestations turques et ukrainiennes"), {"TR", "UA"})
+
+    def test_longest_name_wins(self):
+        self.assertEqual(self.cc("South Sudan"), {"SS"})
+        self.assertEqual(self.cc("Equatorial Guinea and Guinea-Bissau"), {"GQ", "GW"})
+        self.assertEqual(self.cc("Papua New Guinea"), {"PG"})
+        self.assertEqual(self.cc("Northern Ireland"), {"GB"})
+        self.assertEqual(self.cc("Republic of the Congo"), {"CG"})
+        self.assertEqual(self.cc("DR Congo and M23 rebels"), {"CD"})
+        self.assertEqual(self.cc("Dominican Republic and Dominica"), {"DO", "DM"})
+        self.assertEqual(self.cc("Niger, Nigeria"), {"NE", "NG"})
+
+    def test_ambiguous_names_are_not_countries(self):
+        for text in ["Georgia governor race", "New Mexico wildfire", "Latin American leaders", "Indian Ocean storm",
+                     "turkey prices before the holidays", "Jordan Bardella", "Gulf of Mexico", "Romanian? no: Romanticism"]:
+            if text.startswith("Romanian"):
+                continue
+            self.assertEqual(self.cc(text), set(), text)
+        self.assertEqual(self.cc("Francesca Albanese criticises Israel"), {"IL"})
+
+    def test_organisations(self):
+        self.assertEqual(geo.organisations("UN-backed talks after EU summit and NATO meeting"), ["UN", "EU", "NATO"])
+        self.assertEqual(geo.organisations("ECOWAS suspends Guinea"), ["AU"])
+
+    def test_every_country_has_a_region_name_and_flag(self):
+        names = json.loads((HERE / "country_names.json").read_text(encoding="utf-8"))
+        for iso, region in geo.COUNTRIES.items():
+            self.assertIn(region, geo.REGIONS, iso)
+            self.assertEqual(set(names[iso]), set(bg.LANGS), iso)
+            self.assertTrue((ROOT / "flags" / "4x3" / f"{iso.lower()}.svg").exists(), iso)
+
+
+class Classify(unittest.TestCase):
+    def test_geopolitics_is_kept(self):
+        for t in ["Serbia heads to presidential polls in shadow of deadly factory blasts",
+                  "US ambassador says Cuba is the 'most isolated' it has ever been",
+                  "Thousands flee Sudan's Gallabat as army, RSF battle near Ethiopia border",
+                  "EU agrees new sanctions package against Russia"]:
+            self.assertIsNotNone(bg.classify(t, "", "https://example.org/world/a"), t)
+
+    def test_other_news_is_left_out(self):
+        cases = [("City boss Maresca concedes error-prone keeper Donnarumma may need 'rest'", "https://example.org/sport/x"),
+                 ("Las Vegas continues sporting transformation with NBA expansion franchise", "https://example.org/a"),
+                 ("One killed as two trains collide in northern Egypt", "https://example.org/a"),
+                 ("Crowd crushes at Christmas charity events kill dozens in Nigeria", "https://example.org/a"),
+                 ("Trump has not lost his power to shape US politics", "https://example.org/opinions/a"),
+                 ("Photos: Chaos lingers at Beirut airport", "https://example.org/a"),
+                 ("Bollywood star's new film tops box office in India", "https://example.org/a")]
+        for t, url in cases:
+            self.assertIsNone(bg.classify(t, "", url), t)
+
+    def test_summary_can_supply_country_and_topic(self):
+        tags = bg.classify("Talks collapse after midnight", "Negotiators from Armenia and Azerbaijan left Geneva.",
+                           "https://example.org/a")
+        self.assertEqual(set(tags["cs"]), {"AM", "AZ"})
+
+
+def week():
+    """Une semaine fictive : plusieurs médias racontent les mêmes faits avec d'autres mots."""
+    return [
+        # Israël / Liban : 4 médias
+        item("Israel kills Hezbollah commander near Beirut", "aljazeera", 5,
+             "An Israeli air strike killed a senior Hezbollah commander in the southern suburbs of Beirut, threatening the truce."),
+        item("Israeli strike kills Hezbollah chief of staff in Beirut suburb", "bbc", 6,
+             "The strike on the southern suburbs of Beirut killed Hezbollah's top military commander, Lebanese officials said."),
+        item("Lebanon says Israeli air strike on Beirut threatens fragile ceasefire", "france24", 4,
+             "Lebanese president condemned the strike that killed a Hezbollah commander in Beirut's southern suburbs."),
+        item("Hezbollah vows response after commander killed in Beirut strike", "dw", 3,
+             "The Iran-backed group said the killing of its commander by Israel in Beirut would not go unanswered."),
+        # Soudan : 3 médias
+        item("Thousands flee Sudan's Gallabat as army, RSF battle near Ethiopia border", "aljazeera", 30,
+             "Fighting between the Sudanese army and the Rapid Support Forces has displaced thousands near the Ethiopian border."),
+        item("Sudan army and RSF clash in Gallabat, civilians flee to Ethiopia", "africanews", 28,
+             "Clashes between the army and paramilitary RSF in Gallabat sent civilians across the border into Ethiopia."),
+        item("UN warns of new displacement as fighting reaches Sudan's eastern border", "un", 26,
+             "The UN refugee agency said thousands fled Gallabat after clashes between the army and the RSF near Ethiopia."),
+        # Serbie : 2 médias
+        item("Serbia heads to presidential polls in shadow of deadly factory blasts", "aljazeera", 50,
+             "Serbians vote in a presidential election overshadowed by protests over deadly factory explosions."),
+        item("Serbians vote in presidential election after months of protests", "euronews", 48,
+             "Voters in Serbia elect a president as protests over factory blasts continue."),
+        # Océanie : 1 seul média, mais un vrai sujet géopolitique
+        item("Bougainville independence talks stall as Papua New Guinea parliament delays vote", "rnz", 70,
+             "The vote on Bougainville's independence has been delayed again by Papua New Guinea's parliament."),
+        # Ukraine : 2 médias
+        item("Russia launches massive drone attack on Kyiv overnight", "bbc", 10,
+             "Russia fired hundreds of drones and missiles at Kyiv overnight, Ukrainian officials said."),
+        item("Kyiv hit by hundreds of Russian drones and missiles", "guardian", 9,
+             "Ukraine's air force said Russia launched hundreds of drones and missiles at Kyiv overnight."),
+    ]
+
+
+class Clustering(unittest.TestCase):
+    def test_same_event_is_grouped_and_different_events_are_not(self):
+        facts = bg.cluster(week())
+        by_lead = {len(f["sources"]): f for f in facts}
+        sizes = sorted((len(f["sources"]) for f in facts), reverse=True)
+        self.assertEqual(sizes, [4, 3, 2, 2, 1], [[m["title"] for m in f["members"]] for f in facts])
+        self.assertEqual(by_lead[4]["region"], "mena")
+        self.assertEqual(set(by_lead[4]["countries"]) & {"IL", "LB"}, {"IL", "LB"})
+        self.assertEqual(by_lead[3]["region"], "af")
+        self.assertEqual(by_lead[3]["primary"], "SD")
+
+    def test_us_does_not_move_a_fact_to_north_america(self):
+        f = bg.cluster([item("US ambassador says Cuba is the most isolated it has ever been", "aljazeera", 2)])[0]
+        self.assertEqual(f["region"], "la")
+        self.assertEqual(f["primary"], "CU")
+
+    def test_live_pages_are_not_the_displayed_title(self):
+        facts = bg.cluster([
+            item("Middle East crisis live: Israel strikes Hezbollah commander in Beirut", "guardian", 2,
+                 url="https://www.theguardian.com/world/live/2026/dec/27/middle-east-crisis-live"),
+            item("Israel kills Hezbollah commander in Beirut strike", "bbc", 3,
+                 "An Israeli strike killed a Hezbollah commander in Beirut."),
+        ])
+        self.assertEqual(len(facts), 1)
+        self.assertNotIn("live", facts[0]["lead"]["title"].lower())
+
+
+class Selection(unittest.TestCase):
+    def fact(self, region, primary, n, i):
+        lead = {"title": f"fact {i}", "url": f"https://example.org/{i}", "source": "bbc",
+                "date": NOW.isoformat(), "id": f"{i:016x}"}
+        return {"lead": lead, "members": [lead] * n, "sources": [dict(lead, source=s) for s in list(bg.SOURCE_NAMES)[:n]],
+                "countries": [primary] if primary else [], "primary": primary, "region": region, "orgs": [],
+                "first": NOW.isoformat(), "date": NOW.isoformat(), "geo_title": True}
+
+    def test_twenty_at_most_with_every_region_and_caps(self):
+        facts = [self.fact("mena", "IL", 10 - (i % 3), i) for i in range(12)]          # beaucoup d'Israël
+        facts += [self.fact("eu", "UA", 8, 100 + i) for i in range(5)]
+        facts += [self.fact("eu", c, 6, 200 + i) for i, c in enumerate(["FR", "DE", "PL", "RS", "HU", "RO"])]
+        facts += [self.fact("na", "US", 7, 300 + i) for i in range(5)]
+        facts += [self.fact("as", c, 5, 400 + i) for i, c in enumerate(["CN", "IN", "JP", "KR"])]
+        facts += [self.fact("af", "SD", 3, 500), self.fact("la", "VE", 2, 501), self.fact("oc", "PG", 1, 502)]
+        chosen = bg.select(facts)
+        self.assertLessEqual(len(chosen), 20)
+        regions = [c["region"] for c in chosen]
+        for r in geo.REGIONS:
+            self.assertIn(r, regions, r)                       # chaque région représentée, Océanie comprise
+        prim = [c["primary"] for c in chosen]
+        self.assertLessEqual(prim.count("IL"), bg.MAX_PER_COUNTRY)
+        self.assertLessEqual(prim.count("UA"), bg.MAX_PER_COUNTRY)
+        self.assertLessEqual(regions.count("eu"), bg.DEFAULT_PER_REGION)
+        counts = [len(c["sources"]) for c in chosen]
+        self.assertEqual(counts, sorted(counts, reverse=True))
+
+    def test_single_source_only_to_represent_a_region(self):
+        facts = [self.fact("eu", c, 1, i) for i, c in enumerate(["FR", "DE", "PL"])]
+        self.assertEqual(len(bg.select(facts)), 1)
+
+
+class Archive(unittest.TestCase):
+    def test_invalid_entries_are_dropped(self):
+        good = week()[0]
+        bad = [dict(good, id="x"), dict(good, url="javascript:alert(1)"), dict(good, source="inconnu"),
+               dict(good, cs=["ZZ"]), dict(good, ts=["<b>"]), "texte", None]
+        kept = bg.merge(bad + [good], [], NOW)
+        self.assertEqual([x["id"] for x in kept], [good["id"]])
+
+    def test_old_and_excluded_items_are_removed(self):
+        old = dict(week()[0], date=(NOW - dt.timedelta(days=bg.KEEP_DAYS + 1)).isoformat())
+        sport = dict(week()[1], id="0" * 16, url="https://example.org/sport/x")
+        self.assertEqual(bg.merge([old, sport], [], NOW), [])
+
+
+class Page(unittest.TestCase):
+    def test_render_escapes_and_has_six_languages(self):
+        it = item("Israel and <script>alert(1)</script> Lebanon ceasefire talks", "bbc", 2)
+        facts = bg.select(bg.cluster([it]))
+        html = bg.build_body(facts, [it], {"bbc": "ok"}, NOW, ROOT)
+        self.assertNotIn("<script>alert", html)
+        self.assertIn("&lt;script&gt;", html)
+        for lang in bg.LANGS:
+            self.assertIn(f'<span lang="{lang}">', html)
+        self.assertIn('data-region="mena"', html)
+        self.assertIn("/flags/4x3/il.svg", html)
+        self.assertIn('data-geo-region="all"', html)
+
+    def test_offline_build_writes_the_page(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "about").mkdir()
+            (root / "about" / "index.html").write_text(
+                (ROOT / "about" / "index.html").read_text(encoding="utf-8"), encoding="utf-8")
+            self.assertEqual(bg.main(["--root", d, "--offline"]), 0)
+            page = (root / "geopolitics" / "index.html").read_text(encoding="utf-8")
+            self.assertIn('<link rel="canonical" href="https://manthole.github.io/geopolitics/" />', page)
+            self.assertIn('data-fr="Géopolitique :: Manthole — Blog"', page)
+            self.assertIn('<script src="/js/geo.js" defer></script>', page)
+            self.assertEqual(page.count("<main"), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

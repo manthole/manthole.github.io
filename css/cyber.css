@@ -855,6 +855,35 @@
 :root .news-chip--fr { --k: var(--c-sky); }
 :root .post-content ul.news-sources-list { margin: 0 0 12px; }
 
+/* ---------- Page Géopolitique (scripts/geo/build_geo.py, js/geo.js) ---------- */
+/* Couleur par région du monde (--k), partagée par la ligne, son étiquette et le filtre */
+:root .geo-row--eu { --k: var(--c-sky); }
+:root .geo-row--mena { --k: var(--c-orange); }
+:root .geo-row--af { --k: var(--c-green); }
+:root .geo-row--as { --k: var(--c-red); }
+:root .geo-row--na { --k: var(--c-violet); }
+:root .geo-row--la { --k: var(--c-teal); }
+:root .geo-row--oc { --k: var(--c-gold); }
+:root .geo-row--world { --k: var(--c-grey); }
+:root .geo-row__head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+:root .geo-row__head .news-date, :root .geo-row__head .news-kind { margin-right: 0; }
+:root .geo-countries { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; font-size: 0.8rem; color: var(--muted); }
+:root .geo-country { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+:root main img.geo-flag { width: 20px; height: 15px; border-radius: 2px; box-shadow: 0 0 0 1px var(--border); }
+:root .post-content .geo-title { display: block; width: fit-content; margin-top: 5px; border: 0; background: none; box-shadow: none; font-weight: 600; color: var(--text-strong); text-decoration: none; }
+:root .post-content a.geo-title:hover { color: var(--k); }
+:root .post-content a.geo-title:focus-visible { outline: 1px solid var(--k); outline-offset: 3px; border-radius: 3px; }
+:root .geo-filter { display: none; flex-wrap: wrap; gap: 6px; margin: -8px 0 24px; }
+:root.geo-js .geo-filter { display: flex; }
+:root .geo-chip__n { margin-left: 3px; opacity: 0.7; }
+:root .post-content ol.geo-list > li[hidden] { display: none; }
+@media (max-width: 560px) {
+  /* téléphone : les filtres défilent sur une ligne, comme sur la page Actus */
+  :root .geo-filter { flex-wrap: nowrap; overflow-x: auto; margin-right: -16px; padding: 0 16px 4px 0; scrollbar-width: none; }
+  :root .geo-filter::-webkit-scrollbar { display: none; }
+  :root .geo-filter .news-chip { flex: none; }
+}
+
 /* ---------- Page Actus : lignes cliquables et fiches détaillées ---------- */
 /* Couleur par type d'attaque (--k), partagée par la ligne et sa fiche */
 :root :is(.news-row, .fiche) { --k: var(--c-grey); }

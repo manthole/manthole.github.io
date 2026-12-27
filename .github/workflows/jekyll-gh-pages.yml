@@ -11,7 +11,7 @@ on:
   # Allows you to run this workflow manually from the Actions tab
   workflow_dispatch:
 
-  # Page Actus : nouvelle construction toutes les 6 heures (minute 17 pour éviter l'heure pile,
+  # Pages Actus et Géopolitique : nouvelle construction toutes les 6 heures (minute 17 pour éviter l'heure pile,
   # où GitHub retarde les tâches planifiées). Attention : GitHub suspend les tâches planifiées
   # d'un dépôt public sans activité depuis 60 jours.
   schedule:
@@ -50,6 +50,12 @@ jobs:
       # inaccessible, le script s'arrête : la version en ligne reste alors intacte.
       - name: Page Actus (sources d'actualités et catalogue CISA)
         run: python3 scripts/news/build_news.py
+      - name: Tests du générateur Géopolitique
+        run: python3 -m unittest scripts/geo/test_build_geo.py
+      # Même principe que la page Actus : médias internationaux de tous les continents, archive
+      # relue depuis le site publié, arrêt si elle est inaccessible (la version en ligne reste).
+      - name: Page Géopolitique (médias internationaux)
+        run: python3 scripts/geo/build_geo.py
       - name: Build with Jekyll
         uses: actions/jekyll-build-pages@44a6e6beabd48582f863aeeb6cb2151cc1716697 # v1.0.13
         with:
