@@ -208,12 +208,14 @@ def words(text):
 
 
 def excluded(title, url):
-    """Rubrique ou sujet hors géopolitique (sport, culture, vidéos, tribunes…)."""
+    """Rubrique ou sujet hors géopolitique (sport, culture, vidéos, tribunes, drame sans politique…).
+    Ne dépend que du titre et de l'adresse : la règle s'applique aussi aux articles de l'archive."""
     try:
         path = urllib.parse.urlsplit(url).path
     except ValueError:
         path = ""
-    return bool(EXCLUDE_URL.search(path) or EXCLUDE_TITLE.search(title) or SPORT.search(title) or CULTURE.search(title))
+    return bool(EXCLUDE_URL.search(path) or EXCLUDE_TITLE.search(title) or SPORT.search(title) or CULTURE.search(title)
+                or (MISHAP.search(title) and not GEO.search(title)))
 
 
 def classify(title, summary, url):
@@ -225,8 +227,7 @@ def classify(title, summary, url):
     ot, os_ = geo.organisations(title), geo.organisations(head)
     if not (ct or cs or ot or os_):
         return None
-    geo_title = GEO.search(title)
-    if not geo_title and (MISHAP.search(title) or not GEO.search(summary[:500])):
+    if not (GEO.search(title) or GEO.search(summary[:500])):
         return None
     return {"cs": [c for c, _ in cs.most_common(6)], "os": os_[:4]}
 

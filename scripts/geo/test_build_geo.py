@@ -238,7 +238,9 @@ class Archive(unittest.TestCase):
     def test_old_and_excluded_items_are_removed(self):
         old = dict(week()[0], date=(NOW - dt.timedelta(days=bg.KEEP_DAYS + 1)).isoformat())
         sport = dict(week()[1], id="0" * 16, url="https://example.org/sport/x")
-        self.assertEqual(bg.merge([old, sport], [], NOW), [])
+        # retenu par une ancienne version des règles : la règle actuelle nettoie l'archive
+        stampede = dict(week()[2], id="1" * 16, title="Stampede at Christmas charity event in Nigeria leaves 19 dead")
+        self.assertEqual(bg.merge([old, sport, stampede], [], NOW), [])
 
 
 class Page(unittest.TestCase):
