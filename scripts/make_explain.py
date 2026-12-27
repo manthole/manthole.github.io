@@ -22,6 +22,7 @@ import ex_arp  # noqa: E402
 import ex_sigma  # noqa: E402
 import ex_ir  # noqa: E402
 import ex_bof  # noqa: E402
+from ex_art import art  # noqa: E402
 
 ROOT = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(".")
 SITE = "https://manthole.github.io"
@@ -587,24 +588,60 @@ CARDS = [
 ]
 
 
-# Catégories du hub : (ancre, couleur, libellé en 6 langues, slugs dans l'ordre d'affichage). Chaque explication
+# Catégories du hub : (ancre, couleur, libellé en 6 langues, slugs dans l'ordre d'affichage, phrase de présentation). Chaque explication
 # de CARDS doit figurer dans exactement une catégorie (contrôlé à la génération).
 HUB_CATEGORIES = [
     ("web", "k-red", ("Web", "Web", "Web", "Web", "Web", "Веб"),
-     ["sql-injection", "xss-csp", "csrf-samesite", "ssrf"]),
+     ["sql-injection", "xss-csp", "csrf-samesite", "ssrf"],
+     ("Quand le serveur ou le navigateur fait confiance à la mauvaise donnée.",
+      "When the server or the browser trusts the wrong data.",
+      "Cuando el servidor o el navegador confía en el dato equivocado.",
+      "Quando o servidor ou o navegador confia nos dados errados.",
+      "Wenn Server oder Browser den falschen Daten vertrauen.",
+      "Когда сервер или браузер доверяет не тем данным.")),
     ("identite", "k-violet", ("Identité et authentification", "Identity and authentication", "Identidad y autenticación",
                               "Identidade e autenticação", "Identität und Authentifizierung", "Идентификация и аутентификация"),
-     ["password-hashing", "jwt", "oauth-pkce"]),
+     ["password-hashing", "jwt", "oauth-pkce"],
+     ("Prouver qui on est : mots de passe, jetons, autorisations.",
+      "Proving who you are: passwords, tokens, authorizations.",
+      "Demostrar quién eres: contraseñas, tokens, autorizaciones.",
+      "Provar quem és: palavras-passe, tokens, autorizações.",
+      "Beweisen, wer man ist: Passwörter, Tokens, Berechtigungen.",
+      "Доказать, кто ты: пароли, токены, разрешения.")),
     ("active-directory", "k-orange", ("Active Directory",) * 6,
-     ["kerberoasting", "ntlm-relay", "golden-ticket"]),
+     ["kerberoasting", "ntlm-relay", "golden-ticket"],
+     ("Les attaques d'un domaine Windows, et les traces qu'elles laissent.",
+      "Attacks on a Windows domain, and the traces they leave.",
+      "Ataques a un dominio Windows y los rastros que dejan.",
+      "Ataques a um domínio Windows e os vestígios que deixam.",
+      "Angriffe auf eine Windows-Domäne und die Spuren, die sie hinterlassen.",
+      "Атаки на домен Windows и следы, которые они оставляют.")),
     ("reseau", "k-teal", ("Réseau, TLS et e-mail", "Network, TLS and email", "Red, TLS y correo", "Rede, TLS e e-mail",
                           "Netzwerk, TLS und E-Mail", "Сеть, TLS и почта"),
-     ["tls", "spf-dkim-dmarc", "dns-poisoning", "arp-spoofing"]),
+     ["tls", "spf-dkim-dmarc", "dns-poisoning", "arp-spoofing"],
+     ("Savoir à qui on parle vraiment, du site web à la passerelle.",
+      "Knowing who you are really talking to, from the website to the gateway.",
+      "Saber con quién hablas de verdad, del sitio web a la puerta de enlace.",
+      "Saber com quem falas de verdade, do site ao gateway.",
+      "Wissen, mit wem man wirklich spricht, von der Website bis zum Gateway.",
+      "Понять, с кем ты на самом деле общаешься: от сайта до шлюза.")),
     ("detection", "k-sky", ("Détection et réponse à incident", "Detection and incident response", "Detección y respuesta a incidentes",
                             "Deteção e resposta a incidentes", "Erkennung und Incident Response", "Обнаружение и реагирование на инциденты"),
-     ["sigma-rule", "incident-response"]),
+     ["sigma-rule", "incident-response"],
+     ("Du côté du SOC : écrire une règle, mener une crise.",
+      "On the SOC side: writing a rule, running an incident.",
+      "Del lado del SOC: escribir una regla, gestionar una crisis.",
+      "Do lado do SOC: escrever uma regra, gerir uma crise.",
+      "Auf der SOC-Seite: eine Regel schreiben, eine Krise führen.",
+      "На стороне SOC: написать правило, разобрать инцидент.")),
     ("bas-niveau", "k-gold", ("Bas niveau", "Low level", "Bajo nivel", "Baixo nível", "Low Level", "Низкий уровень"),
-     ["stack-overflow"]),
+     ["stack-overflow"],
+     ("Ce qui se passe vraiment en mémoire.",
+      "What really happens in memory.",
+      "Lo que pasa de verdad en la memoria.",
+      "O que acontece de facto na memória.",
+      "Was im Speicher wirklich passiert.",
+      "Что на самом деле происходит в памяти.")),
 ]
 
 
@@ -615,46 +652,89 @@ def explain_card(p, icon, desc):
             f'<span class="x-card__foot"><span></span><span class="x-cta">{L("explorer ›", "explore ›", "explorar ›", "explorar ›", "erkunden ›")}</span></span></a></li>')
 
 
+# Ce qu'on fait dans chaque explication (affiché en bas de la carte)
+_SIM = ("Simulateur", "Simulator", "Simulador", "Simulador", "Simulator", "Симулятор")
+_CALC = ("Calculateur", "Calculator", "Calculadora", "Calculadora", "Rechner", "Калькулятор")
+HUB_KIND = {"tls": ("Pas à pas", "Step by step", "Paso a paso", "Passo a passo", "Schritt für Schritt", "Шаг за шагом"),
+            "kerberoasting": _CALC, "password-hashing": _CALC, "dns-poisoning": _CALC,
+            "sigma-rule": ("Atelier", "Workshop", "Taller", "Oficina", "Werkstatt", "Мастерская"),
+            "incident-response": ("Exercice de crise", "Crisis exercise", "Ejercicio de crisis", "Exercício de crise",
+                                  "Krisenübung", "Кризисное упражнение")}
+
+# Write-ups : (adresse, titre, date, description) en 6 langues
+WRITEUPS = [("crytp", ("Exercices de cryptographie", "Crypto exercises", "Ejercicios de criptografía", "Exercícios de criptografia",
+                       "Kryptografie-Übungen", "Упражнения по криптографии"),
+             ("29 juin", "Jun 29", "29 jun", "29 jun", "29. Juni", "29 июня"),
+             ("Deux messages chiffrés à casser : un chiffre de César, puis une substitution qui cache le nom d'un lieu.",
+              "Two encrypted messages to break: a Caesar cipher, then a substitution hiding the name of a place.",
+              "Dos mensajes cifrados por romper: un cifrado César y luego una sustitución que esconde el nombre de un lugar.",
+              "Duas mensagens cifradas para quebrar: uma cifra de César e depois uma substituição que esconde o nome de um lugar.",
+              "Zwei verschlüsselte Nachrichten zum Knacken: eine Caesar-Chiffre, dann eine Substitution, die einen Ortsnamen verbirgt.",
+              "Два зашифрованных сообщения: шифр Цезаря, затем подстановка, скрывающая название места."))]
+
+
+def subject(title):
+    """« XSS et CSP : quand une saisie devient du code » → « XSS et CSP » (la suite est dite par la description)."""
+    title = title if len(title) == 6 else (*title, ru(title[0], title[1]))
+    return L(*(re.split(r"\s?: ", x, maxsplit=1)[0] for x in title))
+
+
+def hub_tile(href, slug, title, desc, foot):
+    return (f'<li data-reveal><a class="ex-tile" href="{SITE}{href}"><span class="ex-tile__art">{art(slug)}</span>'
+            f'<span class="ex-tile__body"><span class="ex-tile__title">{title}</span><span class="ex-tile__desc">{t(desc)}</span>'
+            f'<span class="ex-tile__foot">{t(foot)}</span></span></a></li>')
+
+
+def hub_spans(counts):
+    """Largeur de chaque catégorie sur 12 colonnes : une ligne entière à partir de 3 cartes ; les petites
+    catégories qui se suivent partagent une ligne au prorata de leurs cartes, pour ne laisser aucun trou."""
+    spans, i = [], 0
+    while i < len(counts):
+        row = [counts[i]]
+        while row[0] < 3 and i + len(row) < len(counts) and counts[i + len(row)] < 3 and sum(row) + counts[i + len(row)] <= 4:
+            row.append(counts[i + len(row)])
+        spans += [12 * n // sum(row) for n in row]
+        i += len(row)
+    return spans
+
+
+def hub_section(anchor, k, label, desc, span, n, tiles):
+    return (f'<section class="ex-sec ex-sec--w{span} ex-sec--n{n} {k}" aria-labelledby="cat-{anchor}">'
+            f'<header class="ex-sec__head"><h3 id="cat-{anchor}">{L(*label)}</h3><p>{L(*desc)}</p></header>'
+            f'<ul class="ex-tiles">{tiles}</ul></section>')
+
+
 def hub_categories():
-    """Sommaire (pastilles-ancres) puis une section par catégorie, chacune avec sa grille de cartes."""
-    by_slug = {p["slug"]: (p, icon, desc) for p, icon, desc in CARDS}
-    listed = [s for _a, _k, _l, slugs in HUB_CATEGORIES for s in slugs]
+    """Sommaire puis une section par catégorie (grille de 12 colonnes, sans trou), puis les write-ups."""
+    by_slug = {p["slug"]: (p, desc) for p, _icon, desc in CARDS}
+    listed = [s for c in HUB_CATEGORIES for s in c[3]]
     assert sorted(listed) == sorted(by_slug), (
         f"catégories du hub incohérentes : non classées {sorted(set(by_slug) - set(listed))}, "
         f"inconnues {sorted(set(listed) - set(by_slug))}, doublons {sorted({s for s in listed if listed.count(s) > 1})}")
-    nav = "".join(f'<a class="x-chip x-chip--plain ex-cats__a {k}" href="#cat-{a}">{L(*lbl)} <span class="ex-cats__n">{len(slugs)}</span></a>'
-                  for a, k, lbl, slugs in HUB_CATEGORIES)
-    secs = []
-    for a, k, lbl, slugs in HUB_CATEGORIES:
-        secs.append(f'<section class="ex-cat {k}" aria-labelledby="cat-{a}"><h4 class="x-h ex-cat__h" id="cat-{a}">{L(*lbl)}'
-                    f' <span class="ex-cat__n">{len(slugs)}</span></h4>'
-                    f'<ul class="x-cards">{"".join(explain_card(*by_slug[s]) for s in slugs)}</ul></section>')
-    return f'<nav class="ex-cats">{nav}</nav>\n' + "\n".join(secs)
+    write_ups = ("Write-ups", "Write-ups", "Write-ups", "Write-ups", "Write-ups", "Разборы")
+    entries = [(a, k, lbl, len(slugs)) for a, k, lbl, slugs, _d in HUB_CATEGORIES] + [("write-ups", "k-green", write_ups, len(WRITEUPS))]
+    nav = "".join(f'<a class="{k}" href="#cat-{a}">{L(*lbl)} <span class="ex-index__n">{n}</span></a>' for a, k, lbl, n in entries)
+    spans = hub_spans([len(c[3]) for c in HUB_CATEGORIES])
+    secs = [hub_section(a, k, lbl, d, span, len(slugs), "".join(
+                hub_tile(f"/explain/{s}/", s, subject(by_slug[s][0]["title"]), by_slug[s][1], HUB_KIND.get(s, _SIM)) for s in slugs))
+            for (a, k, lbl, slugs, d), span in zip(HUB_CATEGORIES, spans)]
+    secs.append(hub_section("write-ups", "k-green", write_ups,
+                            ("Des exercices résolus, avec la démarche.", "Solved exercises, with the reasoning.",
+                             "Ejercicios resueltos, con el razonamiento.", "Exercícios resolvidos, com o raciocínio.",
+                             "Gelöste Übungen, mit Lösungsweg.", "Решённые задания с ходом рассуждений."),
+                            12, len(WRITEUPS), "".join(hub_tile(f"/posts/{s}/", s, L(*ti), d, da) for s, ti, da, d in WRITEUPS)))
+    return (f'<nav class="ex-index" aria-label="Sommaire / Contents">{nav}</nav>\n<div class="ex-hub">\n' + "\n".join(secs) + "\n</div>")
 
 
 def build_hub():
     path = ROOT / "posts" / "index.html"
     s = path.read_text(encoding="utf-8")
-    # liste des write-ups existants (reprise telle quelle depuis la page actuelle ou le bloc déjà généré)
-    m = re.search(r'<li class="post-item">.*?</li>', s, flags=re.S)
-    items = re.findall(r'<li class="post-item">.*?</li>', s, flags=re.S) or re.findall(r'<li data-reveal><a class="x-row" href="https://manthole.github.io/posts/.*?</li>', s, flags=re.S)
-    rows = []
-    for it in items:
-        href = re.search(r'href="([^"]+)"', it).group(1)
-        title = re.search(r'<span class="(?:post-title|x-row__title)">(.*?)</span>(?=\s*<span class="(?:post-day|x-row__date)")', it, flags=re.S).group(1)
-        day = re.search(r'<span class="(?:post-day|x-row__date)">(.*?)</span>\s*</a>', it, flags=re.S).group(1)
-        rows.append(f'<li data-reveal><a class="x-row" href="{href}"><span class="x-row__title">{title}</span> <span class="x-row__date">{day}</span></a></li>')
-    assert rows, "aucun write-up trouvé"
-    body = f"""<p class="x-kicker k-gold">{chip_dot(L("Apprendre", "Learn", "Aprender", "Aprender", "Lernen"))} {chip_plain(L("Explications", "Explainers", "Explicaciones", "Explicações", "Erklärungen"))} {chip_plain("Write-ups")}</p>
-<p class="x-lead k-gold">{L("Des concepts expliqués en profondeur, pas seulement des outils lancés : comprendre ce qui se passe sur le réseau et dans le code, et pourquoi la défense fonctionne.",
+    body = f"""<p class="tools-intro">{L("Des concepts expliqués en profondeur, pas seulement des outils lancés : comprendre ce qui se passe sur le réseau et dans le code, et pourquoi la défense fonctionne.",
   "Concepts explained in depth, not just tools being run: understanding what happens on the wire and in the code, and why the defense works.",
   "Conceptos explicados en profundidad, no solo herramientas ejecutadas: entender lo que pasa en la red y en el código, y por qué funciona la defensa.",
   "Conceitos explicados em profundidade, não só ferramentas executadas: perceber o que acontece na rede e no código, e porque é que a defesa funciona.",
   "Konzepte in der Tiefe erklärt, nicht nur Tools gestartet: verstehen, was im Netz und im Code passiert und warum die Abwehr funktioniert.")}</p>
-<h3 class="x-h k-gold">{L("Explications interactives", "Interactive explainers", "Explicaciones interactivas", "Explicações interativas", "Interaktive Erklärungen")}</h3>
-{hub_categories()}
-<h3 class="x-h k-gold">{L("Write-ups et exercices", "Write-ups and exercises", "Write-ups y ejercicios", "Write-ups e exercícios", "Write-ups und Übungen")}</h3>
-<ul class="x-rows k-gold">{"".join(rows)}</ul>"""
+{hub_categories()}"""
     url = f"{SITE}/posts/"
     s = set_head(s, EX5, "Exercises and interactive explainers on security: the TLS 1.3 handshake, Kerberoasting, SQL injection, XSS and CSP, CSRF and SameSite cookies, SSRF, JWT signature verification, password hashing, pass-the-hash and NTLM relay, OAuth 2.0 and PKCE, DCSync and Golden ticket, SPF/DKIM/DMARC, DNS cache poisoning and DNSSEC, ARP spoofing, writing a Sigma rule, incident response (NIST SP 800-61r3), stack buffer overflow, plus cryptography write-ups.", url, "Exercises")
     main_html = (f'<main class="post">\n        <article>\n'
@@ -750,7 +830,15 @@ def link_tools():
     print(f"liens outils → explications : {n} page(s) mise(s) à jour")
 
 
+def category_colours():
+    """La page d'une explication prend la couleur de son thème sur le hub (une seule source : HUB_CATEGORIES)."""
+    k_of = {slug: c[1] for c in HUB_CATEGORIES for slug in c[3]}
+    for p, _icon, _desc in CARDS:
+        p["k"] = k_of[p["slug"]]
+
+
 def main():
+    category_colours()
     tpl = (ROOT / "about" / "index.html").read_text(encoding="utf-8")
     build_page(tpl, TLS, "")
     build_page(tpl, KERB, kcalc_block(KERB["k"]))
