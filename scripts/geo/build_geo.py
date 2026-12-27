@@ -38,11 +38,13 @@ sys.path.insert(0, str(HERE.parent / "news"))
 import build_news as bn  # noqa: E402  (téléchargement, lecture des flux, langues, échappement)
 import countries as geo  # noqa: E402
 import kinds as kd  # noqa: E402
+import periods  # noqa: E402
 
 from build_news import L5, LD, LANGS, e, parse_date  # noqa: E402
 
 SITE = bn.SITE
 PAGE_URL = SITE + "/geopolitics/"
+PERIODS_URL = SITE + "/data/geo-periods.json"
 ARCHIVE_URL = SITE + "/data/geo-archive.json"
 KEEP_DAYS = 10
 WEEK_DAYS = 7
@@ -496,6 +498,29 @@ def cluster(items):
     return out
 
 
+def locate(weights, orgs):
+    """Pays concernés, pays qui situent le fait, région."""
+    involved = []
+    if weights:
+        top = weights.most_common(1)[0][1]
+        involved = [c for c, w in weights.most_common() if w >= 0.3 * top][:4]
+    # Les États-Unis agissent partout : quand un autre pays est concerné, c'est lui qui situe le fait
+    # (navires américains au large de Cuba : Amérique latine ; trêve commerciale avec la Chine : Asie).
+    core = [c for c in involved if c != "US"] or involved
+    region = geo.WORLD
+    if core:
+        by_region = Counter()
+        for c in core:
+            by_region[geo.COUNTRIES[c]] += weights[c]
+        ranked = by_region.most_common()
+        region = ranked[0][0]
+        if len(ranked) > 1 and ranked[1][1] >= 0.8 * ranked[0][1]:
+            region = geo.WORLD
+    elif orgs:
+        region = geo.ORG_REGION[orgs.most_common(1)[0][0]]
+    return involved, core, region
+
+
 def describe(members, vecs):
     """Un fait : sources distinctes, dates, pays concernés, région, titre affiché."""
     total = {}
@@ -517,24 +542,7 @@ def describe(members, vecs):
             weights[c] += 1
         for o in m["_ot"] + m.get("os", []):
             orgs[o] += 1
-    involved = []
-    if weights:
-        top = weights.most_common(1)[0][1]
-        involved = [c for c, w in weights.most_common() if w >= 0.3 * top][:4]
-    # Les États-Unis agissent partout : quand un autre pays est concerné, c'est lui qui situe le fait
-    # (navires américains au large de Cuba : Amérique latine ; trêve commerciale avec la Chine : Asie).
-    core = [c for c in involved if c != "US"] or involved
-    region = geo.WORLD
-    if core:
-        by_region = Counter()
-        for c in core:
-            by_region[geo.COUNTRIES[c]] += weights[c]
-        ranked = by_region.most_common()
-        region = ranked[0][0]
-        if len(ranked) > 1 and ranked[1][1] >= 0.8 * ranked[0][1]:
-            region = geo.WORLD
-    elif orgs:
-        region = geo.ORG_REGION[orgs.most_common(1)[0][0]]
+    involved, core, region = locate(weights, orgs)
 
     def lead_score(pair):
         m, v = pair
@@ -566,13 +574,16 @@ def describe(members, vecs):
 
 
 def rank_key(c):
+    if "score" in c:   # faits du mois et de l'année (periods.py)
+        return (c["score"], 0, c["date"])
     return (len(c["sources"]), len(c["members"]), c["date"])
 
 
-def select(facts, limit=MAX_FACTS):
+def select(facts, limit=MAX_FACTS, relax=False):
     """Au plus `limit` faits : d'abord le plus repris de chaque région (pour couvrir tous les
     continents), puis de quoi remplir chaque catégorie, puis les plus repris, sans dépasser les
-    plafonds par région, par pays et par catégorie."""
+    plafonds par région, par pays et par catégorie (relax : le plafond par catégorie cède s'il
+    empêche d'atteindre `limit`)."""
     ranked = sorted(facts, key=rank_key, reverse=True)
     chosen, per_region, per_country, per_cat = [], Counter(), Counter(), Counter()
 
@@ -588,10 +599,13 @@ def select(facts, limit=MAX_FACTS):
         if c["primary"]:
             per_country[c["primary"]] += 1
 
+    def multi(c):
+        return c["solid"] if "solid" in c else len(c["sources"]) >= 2
+
     def solid(c):
         # un seul média suffit pour représenter une région ou une catégorie, si le titre parle
         # bien de géopolitique ou si le fait oppose ou relie plusieurs pays
-        return len(c["sources"]) >= 2 or c["geo_title"]
+        return multi(c) or c["geo_title"]
 
     for region in geo.REGIONS:
         for c in ranked:
@@ -610,9 +624,16 @@ def select(facts, limit=MAX_FACTS):
     for c in ranked:
         if len(chosen) >= limit:
             break
-        if c in chosen or len(c["sources"]) < 2 or not fits(c):
+        if c in chosen or not multi(c) or not fits(c):
             continue
         take(c)
+    for c in ranked if relax else ():
+        if len(chosen) >= limit:
+            break
+        if (c not in chosen and multi(c) and per_region[c["region"]] < MAX_PER_REGION.get(c["region"], DEFAULT_PER_REGION)
+                and (c["primary"] is None or per_country[c["primary"]] < MAX_PER_COUNTRY)
+                and per_cat[c["cat"]] < DEFAULT_PER_REGION + 2):
+            take(c)
     return sorted(chosen, key=rank_key, reverse=True)
 
 
@@ -854,21 +875,23 @@ def render_fiche(c, root):
 </section>"""
 
 
-def render_fiches(facts, root):
-    return '<div class="news-fiches">' + "\n".join(render_fiche(c, root) for c in facts) + "</div>"
+def render_fiches(facts, root, longer=()):
+    return ('<div class="news-fiches">' + "\n".join([render_fiche(c, root) for c in facts]
+                                                    + [render_period_fiche(c, root) for c in longer]) + "</div>")
 
 
 ALL = ("Tout", "All", "Todo", "Tudo", "Alle", "Все")
 
 
-def render_filter(facts):
+def render_filter(facts, others=()):
     """Deux rangées de boutons, catégories puis régions ; js/geo.js combine les deux choix."""
     def chips(group, title, keys, names, field, cls):
         counts = Counter(c[field] for c in facts)
+        ever = {c[field] for c in [*facts, *others]}   # js/geo.js recompte à chaque changement de période
         out = [f'<button type="button" class="news-chip" data-geo-{group}="all" aria-pressed="true">{L5(*ALL)} '
                f'<span class="geo-chip__n">{len(facts)}</span></button>']
         for k in keys:
-            if counts[k] or (group == "cat" and k != "politics"):
+            if k in ever or (group == "cat" and k != "politics"):
                 out.append(f'<button type="button" class="news-chip {cls}{k}" data-geo-{group}="{k}" aria-pressed="false">'
                            f'{L5(*names[k])} <span class="geo-chip__n">{counts[k]}</span></button>')
         return (f'<div class="geo-filter" role="group" aria-labelledby="geo-{group}-label">'
@@ -880,26 +903,216 @@ def render_filter(facts):
                     geo.REGIONS + (geo.WORLD,), REGION_NAMES, "region", "geo-row--"))
 
 
-def render_categories(facts, root):
+def render_categories(facts, root, row=None, prefix=""):
     """Les faits rangés par catégorie ; dans chacune, du plus repris au moins repris."""
     out = []
     for cat in kd.CATEGORIES:
         rows = [c for c in facts if c["cat"] == cat]
         if not rows and cat == "politics":
             continue
-        inner = (f'<ol class="news-list geo-list">{"".join(render_fact(c, root) for c in rows)}</ol>' if rows else
+        inner = (f'<ol class="news-list geo-list">{"".join((row or render_fact)(c, root) for c in rows)}</ol>' if rows else
                  '<p class="news-empty">' + L5(
-                     "Aucun fait marquant dans cette catégorie cette semaine.", "No major event in this category this week.",
-                     "Ningún hecho destacado en esta categoría esta semana.", "Nenhum facto marcante nesta categoria esta semana.",
-                     "Diese Woche kein wichtiges Ereignis in dieser Kategorie.", "На этой неделе в этой категории нет важных событий.") + "</p>")
-        out.append(f'<section class="geo-cat geo-cat--{cat}" data-cat="{cat}" id="{cat}">'
+                     "Aucun fait marquant dans cette catégorie sur cette période.", "No major event in this category over this period.",
+                     "Ningún hecho destacado en esta categoría en este periodo.", "Nenhum facto marcante nesta categoria neste período.",
+                     "Kein wichtiges Ereignis in dieser Kategorie in diesem Zeitraum.", "За этот период в этой категории нет важных событий.") + "</p>")
+        out.append(f'<section class="geo-cat geo-cat--{cat}" data-cat="{cat}" id="{prefix}{cat}">'
                    f'<h4 class="geo-cat__title">{L5(*kd.CATEGORY_LABEL[cat])}</h4>{inner}</section>')
     none = L5("Aucun fait pour ces deux filtres.", "No event matches both filters.", "Ningún hecho para estos dos filtros.",
               "Nenhum facto para estes dois filtros.", "Kein Ereignis für diese beiden Filter.", "Нет событий для этих двух фильтров.")
-    return "".join(out) + f'<p class="news-empty" id="geo-none" role="status" hidden>{none}</p>'
+    return "".join(out) + f'<p class="news-empty geo-none" role="status" hidden>{none}</p>'
 
 
-def build_body(facts, archive, status, now, root):
+# --------------------------------------------------------------------------- mois et année (periods.py)
+PERIOD_NAMES = {
+    "week": ("Semaine", "Week", "Semana", "Semana", "Woche", "Неделя"),
+    "month": ("Mois", "Month", "Mes", "Mês", "Monat", "Месяц"),
+    "year": ("Année", "Year", "Año", "Ano", "Jahr", "Год"),
+}
+PERIOD_TITLES = {
+    "week": ("Les faits de la semaine", "This week's events", "Los hechos de la semana", "Os factos da semana",
+             "Die Ereignisse der Woche", "События недели"),
+    "month": ("Les faits du mois", "This month's events", "Los hechos del mes", "Os factos do mês",
+              "Die Ereignisse des Monats", "События месяца"),
+    "year": ("Les faits de l'année", "This year's events", "Los hechos del año", "Os factos do ano",
+             "Die Ereignisse des Jahres", "События года"),
+}
+PERIOD_IDS = {"week": "semaine", "month": "mois", "year": "annee"}
+PERIOD_NOTES = {
+    "month": ("Les 30 derniers jours, d'après Wikipédia : les sujets restés le plus longtemps dans l'actualité et les plus sourcés. Un fait peut avoir commencé plus tôt ; sa fiche montre ce qui s'est passé pendant le mois.",
+              "The last 30 days, based on Wikipedia: the topics that stayed in the news longest with the most sources. An event may have started earlier; its sheet shows what happened during the month.",
+              "Los últimos 30 días, según Wikipedia: los temas que más tiempo estuvieron en la actualidad y con más fuentes. Un hecho puede haber empezado antes; su ficha muestra lo ocurrido durante el mes.",
+              "Os últimos 30 dias, segundo a Wikipédia: os temas que ficaram mais tempo na atualidade e com mais fontes. Um facto pode ter começado antes; a ficha mostra o que aconteceu durante o mês.",
+              "Die letzten 30 Tage laut Wikipedia: die Themen, die am längsten und mit den meisten Quellen in den Nachrichten waren. Ein Ereignis kann früher begonnen haben; der Steckbrief zeigt, was im Monat geschah.",
+              "Последние 30 дней по данным Википедии: темы, которые дольше всего были в новостях и имеют больше всего источников. Событие могло начаться раньше; в карточке показано, что произошло за месяц."),
+    "year": ("Les 12 derniers mois, d'après Wikipédia : les faits les plus importants selon leur durée dans l'actualité et le nombre de langues où ils ont un article.",
+             "The last 12 months, based on Wikipedia: the most important events by time in the news and by how many languages have an article on them.",
+             "Los últimos 12 meses, según Wikipedia: los hechos más importantes por su duración en la actualidad y el número de idiomas con un artículo.",
+             "Os últimos 12 meses, segundo a Wikipédia: os factos mais importantes pela duração na atualidade e pelo número de línguas com um artigo.",
+             "Die letzten 12 Monate laut Wikipedia: die wichtigsten Ereignisse nach Dauer in den Nachrichten und Anzahl der Sprachen mit einem Artikel.",
+             "Последние 12 месяцев по данным Википедии: самые важные события по длительности в новостях и числу языков, на которых есть статья."),
+}
+
+
+def period_title(c, x):
+    t = c["title"].get(x) or c["title"]["en"]
+    return t if len(t) <= 170 else t[:169].rsplit(" ", 1)[0] + "…"
+
+
+def period_span(c):
+    """Dates du premier et du dernier événement de la période : 28/02 → 24/12/2026."""
+    a, b = (parse_date(c[k]).astimezone(bn.PARIS) for k in ("first", "date"))
+    if a.date() == b.date():
+        return b.strftime("%d/%m/%Y")
+    return a.strftime("%d/%m" if a.year == b.year else "%d/%m/%Y") + " → " + b.strftime("%d/%m/%Y")
+
+
+def n_days(n):
+    s = "s" if n > 1 else ""
+    return LD({"fr": f"{n} jour{s} dans l'actualité", "en": f"{n} day{s} in the news", "es": f"{n} día{s} en la actualidad",
+               "pt": f"{n} dia{s} na atualidade", "de": f"{n} Tag{'e' if n > 1 else ''} in den Nachrichten",
+               "ru": f"дней в новостях: {n}"})
+
+
+def wiki_link(c, x, text):
+    host = x if x in c["wiki"] else "en"
+    t = c["wiki"].get(host)
+    if not t:
+        return e(text)
+    return bn.link(f"https://{host}.wikipedia.org/wiki/" + urllib.parse.quote(t.replace(" ", "_"), safe="()_,:–"), text)
+
+
+def render_period_fact(c, root):
+    region = c["region"]
+    places = "".join(f'<span class="geo-country">{flag(cc, root)}{country_name(cc)}</span>' for cc in c["countries"])
+    # sous le titre : la première phrase de l'article, sinon le dernier événement
+    last = c["events"][-1]["t"] if c["events"] else ""
+
+    def lead(x):
+        t = c["intro"].get(x) or ("" if c["title"].get(x, c["title"]["en"]) == last else last)
+        return periods.cut(t, 210)
+
+    subs = {x: e(lead(x)) for x in LANGS}
+    sub = f'<span class="geo-sub">{LD(subs)}</span>' if any(subs.values()) else ""
+    return (f'<li class="news-row geo-row geo-row--{region}" data-region="{region}">'
+            f'<span class="geo-row__head"><span class="news-date">{period_span(c)}</span> '
+            f'<span class="news-kind">{L5(*REGION_SHORT[region])}</span> <span class="geo-countries">{places}</span></span>'
+            f'<a class="news-open" href="#{e(c["id"])}" aria-haspopup="dialog"><span class="news-title geo-title">'
+            f'{LD({x: e(period_title(c, x)) for x in LANGS})}</span>'
+            f'<span class="news-cta" aria-hidden="true">{bn.L("fiche", "details")} ›</span></a>{sub}'
+            f'<span class="news-meta"><span class="news-count">{n_days(c["days"])}</span>'
+            + (f' {n_media(c["n_outlets"])}' if c["n_outlets"] else "") + "</span></li>")
+
+
+def render_period_fiche(c, root):
+    fid, kind, region = e(c["id"]), c["kind"], c["region"]
+    label, cat = L5(*kd.LABEL[kind]), L5(*kd.CATEGORY_LABEL[c["cat"]])
+
+    def row(lab, value):
+        return f"<dt>{L5(*lab)}</dt><dd>{value}</dd>"
+
+    def block(title, inner, cls=""):
+        return f'<section class="fiche__block {cls}"><h4>{L5(*title)}</h4>{inner}</section>'
+
+    body = ""
+    fallback = c["intro"].get("en") or (c["events"][-1]["t"] if c["events"] else "")
+    if fallback:
+        cells = {}
+        for i, x in enumerate(LANGS):
+            src = wiki_link(c, x if x in c["intro"] else "en", "Wikipedia" if x in ("en", "es", "de") else ("Википедия" if x == "ru" else "Wikipédia"))
+            only_en = "" if x in c["intro"] or x == "en" else ("", "", " (en inglés)", " (em inglês)", " (auf Englisch)", " (на английском)")[i] or " (en anglais)"
+            cells[x] = f'{e(c["intro"].get(x) or fallback)} <span class="fiche__src">— {src}{only_en}, CC BY-SA 4.0</span>'
+        body += block(("De quoi s'agit-il", "What it is", "De qué se trata", "Do que se trata", "Worum es geht", "О чём речь"),
+                      f'<p class="geo-intro">{LD(cells)}</p>')
+    facts = [row(("Catégorie", "Category", "Categoría", "Categoria", "Kategorie", "Категория"),
+                 cat if kd.CATEGORY_LABEL[c["cat"]] == kd.LABEL[kind] else f"{cat} · {label}"),
+             row(("Dans la période", "Within the period", "En el periodo", "No período", "Im Zeitraum", "За период"),
+                 f'{period_span(c)} · {n_days(c["days"])}')]
+    if c["countries"]:
+        facts.append(row(("Pays concernés", "Countries involved", "Países implicados", "Países envolvidos", "Beteiligte Länder", "Страны"),
+                         '<span class="geo-countries">' + "".join(
+                             f'<span class="geo-country">{flag(cc, root)}{country_name(cc)}</span>' for cc in c["countries"]) + "</span>"))
+    if c["orgs"]:
+        facts.append(row(("Organisations citées", "Organisations mentioned", "Organizaciones citadas", "Organizações citadas",
+                          "Genannte Organisationen", "Организации"), " · ".join(L5(*ORG_NAMES[o]) for o in c["orgs"])))
+    if c["outlets"]:
+        more = c["n_outlets"] - len(c["outlets"])
+        facts.append(row(("Médias cités", "Outlets cited", "Medios citados", "Meios citados", "Zitierte Medien", "СМИ"),
+                         f'<span class="news-count">{c["n_outlets"]}</span> {e(", ".join(c["outlets"]))}' + (" …" if more > 0 else "")))
+    body += block(("Les faits", "The facts", "Los hechos", "Os factos", "Die Fakten", "Факты"),
+                  f'<dl class="fiche__facts">{"".join(facts)}</dl>')
+    lis = ""
+    for ev in c["events"]:
+        d = parse_date(ev["d"])
+        srcs = ", ".join(bn.link(u, n) for n, u in ev["s"])
+        lis += (f'<li><span class="news-date">{d.strftime("%d/%m/%Y")}</span> {e(ev["t"])}'
+                + (f' <span class="fiche__src">({srcs})</span>' if srcs else "") + "</li>")
+    note = L5("Moments clés relevés par Wikipédia, en anglais, avec leurs sources de presse.", "Key moments recorded by Wikipedia, with their press sources.",
+              "Momentos clave recogidos por Wikipedia, en inglés, con sus fuentes de prensa.", "Momentos-chave registados pela Wikipédia, em inglês, com as fontes de imprensa.",
+              "Wichtige Momente laut Wikipedia, auf Englisch, mit Pressequellen.", "Ключевые моменты по данным Википедии, на английском, со ссылками на прессу.")
+    body += block(("Ce qui s'est passé", "What happened", "Qué ha pasado", "O que aconteceu", "Was passiert ist", "Что произошло"),
+                  f'<p class="fiche__note">{note}</p><ul class="fiche__articles">{lis}</ul>')
+    body += block(("Clés de lecture", "How to read it", "Claves de lectura", "Chaves de leitura", "Zur Einordnung", "Как это читать"),
+                  '<ul class="fiche__protect">' + "".join(f"<li>{L5(*w)}</li>" for w in kd.WATCH[kind]) + "</ul>")
+    country_name("FR")
+    texts = {}
+    for i, x in enumerate(LANGS):
+        where = ", ".join(e((_NAMES.get(cc) or {}).get(x, cc)) for cc in c["countries"])
+        t = f"{e(period_title(c, x))} · {e(kd.CATEGORY_LABEL[c['cat']][i])}" + (f" · {where}" if where else "") + ". "
+        texts[x] = t + e(c["intro"].get(x) or kd.DEFINITION[kind][i])
+    body += block(("En 30 secondes", "In 30 seconds", "En 30 segundos", "Em 30 segundos", "In 30 Sekunden", "За 30 секунд"),
+                  f'<div class="fiche__term"><div class="fiche__termbar"><span class="fiche__prompt" aria-hidden="true">$ explain --30s</span>'
+                  f'<button class="fiche__copy" type="button">{bn.L("copier", "copy")}</button></div>'
+                  f'<p class="fiche__pitch">{LD(texts)}<span class="fiche__caret" aria-hidden="true"></span></p></div>', "fiche__block--pitch")
+    legal = L5("Fiche générée automatiquement. Textes : contributeurs de Wikipédia, licence CC BY-SA 4.0, raccourcis. Wikipédia est modifiable par tous et peut contenir des erreurs : vérifie auprès des sources de presse. Les clés de lecture sont générales.",
+               "Automatically generated. Text: Wikipedia contributors, CC BY-SA 4.0 licence, shortened. Anyone can edit Wikipedia and it may contain errors: check the press sources. The reading tips are general.",
+               "Ficha generada automáticamente. Textos: colaboradores de Wikipedia, licencia CC BY-SA 4.0, abreviados. Cualquiera puede editar Wikipedia y puede contener errores: verifica en las fuentes de prensa. Las claves de lectura son generales.",
+               "Ficha gerada automaticamente. Textos: colaboradores da Wikipédia, licença CC BY-SA 4.0, abreviados. Qualquer pessoa pode editar a Wikipédia e pode haver erros: verifica nas fontes de imprensa. As chaves de leitura são gerais.",
+               "Automatisch erstellt. Texte: Wikipedia-Autoren, Lizenz CC BY-SA 4.0, gekürzt. Wikipedia kann von allen bearbeitet werden und Fehler enthalten: Prüfe die Pressequellen. Die Hinweise zur Einordnung sind allgemein.",
+               "Создано автоматически. Тексты: авторы Википедии, лицензия CC BY-SA 4.0, сокращены. Википедию может править каждый, и в ней бывают ошибки: проверяй по источникам в прессе. Пояснения общие.")
+    return f"""<section class="fiche geo-row--{region}" id="{fid}" role="dialog" aria-modal="true" aria-labelledby="{fid}-t">
+<a class="fiche__backdrop" href="#_" data-fiche-close tabindex="-1" aria-hidden="true"></a>
+<div class="fiche__panel" tabindex="-1">
+<div class="fiche__bar"><a class="fiche__close" href="#_" data-fiche-close>{bn.L("Fermer", "Close")} <span aria-hidden="true">✕</span></a></div>
+<header class="fiche__head">
+<p class="fiche__kicker"><span class="fiche__type"><span class="fiche__dot" aria-hidden="true"></span>{label}</span> <span class="fiche__meta">{period_span(c)}</span></p>
+<h3 class="fiche__title" id="{fid}-t">{LD({x: e(period_title(c, x)) for x in LANGS})}</h3>
+</header>
+{body}
+<p class="fiche__legal">{legal}</p>
+</div>
+</section>"""
+
+
+def valid_period_fact(c):
+    """Contrôle d'un fait relu depuis le site publié (secours quand Wikipédia ne répond pas)."""
+    try:
+        return (re.fullmatch(r"f-[my]-[0-9a-f]{14}", c["id"]) and c["kind"] in kd.LABEL and c["cat"] in kd.CATEGORIES
+                and c["region"] in REGION_NAMES and all(x in geo.COUNTRIES for x in c["countries"])
+                and all(o in ORG_NAMES for o in c["orgs"]) and isinstance(c["title"]["en"], str)
+                and isinstance(c["days"], int) and isinstance(c["n_outlets"], int) and parse_date(c["first"]) and parse_date(c["date"])
+                and all(parse_date(x["d"]) and isinstance(x["t"], str) and all(len(s) == 2 for s in x["s"]) for x in c["events"]))
+    except (KeyError, TypeError, AttributeError):
+        return False
+
+
+def load_periods(now):
+    """Mois et année : calculés depuis Wikipédia ; en cas de panne, dernière version publiée."""
+    try:
+        return periods.build(now, sys.modules[__name__]), True
+    except Exception as exc:  # une source en panne n'arrête rien
+        print(f"ERR   Wikipédia : {type(exc).__name__}: {str(exc)[:160]}")
+    try:
+        old = json.loads(bn.fetch(PERIODS_URL))
+        kept = {k: [c for c in old.get(k, []) if valid_period_fact(c)] for k in ("month", "year")}
+        print(f"mois et année : version publiée reprise ({len(kept['month'])} et {len(kept['year'])} faits)")
+        return kept, False
+    except Exception as exc:
+        print(f"mois et année indisponibles : {type(exc).__name__}: {str(exc)[:100]}")
+        return {}, False
+
+
+def build_body(facts, archive, status, now, root, longer=None):
+    longer = {k: v for k, v in (longer or {}).items() if v}
     updated = now.astimezone(bn.PARIS).strftime("%d/%m/%Y %H:%M")
     start, end = bn.long_day((now - dt.timedelta(days=WEEK_DAYS)).isoformat()), bn.long_day(now.isoformat())
     period = LD({"fr": f"Du {start['fr']} au {end['fr']}", "en": f"From {start['en']} to {end['en']}",
@@ -929,20 +1142,37 @@ def build_body(facts, archive, status, now, root):
             "bei der letzten Aktualisierung nicht erreichbar", "недоступен при последнем обновлении")
         return f"<li>{bn.link(s['home'], s['name'])}{where} — {ok}</li>"
 
-    src_list = "".join(src_line(s) for s in SOURCES)
+    src_list = "".join(src_line(s) for s in SOURCES) + ("" if not longer else (
+        f"<li>{bn.link('https://en.wikipedia.org/wiki/Portal:Current_events', 'Wikipedia')} — "
+        + L5("mois et année", "month and year", "mes y año", "mês e ano", "Monat und Jahr", "месяц и год") + ", CC BY-SA 4.0 — "
+        + ("✓" if status.get("wikipedia", "ok") == "ok" else L5(
+            "version précédente conservée", "previous version kept", "se conserva la versión anterior", "versão anterior mantida",
+            "vorherige Version beibehalten", "сохранена предыдущая версия")) + "</li>"))
+    tabs = panels = ""
+    if longer:
+        tabs = '<div class="geo-periods" role="group" aria-label="Période / Period">' + "".join(
+            f'<button type="button" class="geo-period" data-geo-period="{k}" aria-pressed="{"true" if k == "week" else "false"}">'
+            f'{L5(*PERIOD_NAMES[k])}</button>' for k in ("week", "month", "year") if k == "week" or k in longer) + "</div>"
+        panels = "\n".join(
+            f'<div class="geo-panel" data-period="{k}" id="{PERIOD_IDS[k]}"><section class="news-section">'
+            f'<h3>{L5(*PERIOD_TITLES[k])}</h3><p class="tools-theme__desc">{L5(*PERIOD_NOTES[k])}</p>'
+            f'{render_categories(longer[k], root, render_period_fact, k + "-")}</section></div>' for k in ("month", "year") if k in longer)
     regions = ", ".join(f"{REGION_NAMES[r][0]}" for r in geo.REGIONS)
     return f"""<p class="tools-intro">{LD({
-        "fr": "Les faits géopolitiques marquants des 7 derniers jours, dans le monde entier : une vingtaine au plus, choisis automatiquement d'après le nombre de médias internationaux qui en parlent, avec au moins un fait par grande région du monde quand il y en a un. Mise à jour toutes les 6 heures.",
-        "en": "The key geopolitical events of the last 7 days, worldwide: twenty at most, picked automatically by how many international outlets cover them, with at least one event per major world region when there is one. Updated every 6 hours.",
-        "es": "Los hechos geopolíticos más destacados de los últimos 7 días, en todo el mundo: una veintena como máximo, elegidos automáticamente según el número de medios internacionales que los cubren, con al menos un hecho por gran región del mundo cuando lo hay. Actualizado cada 6 horas.",
-        "pt": "Os factos geopolíticos mais marcantes dos últimos 7 dias, no mundo inteiro: uma vintena no máximo, escolhidos automaticamente pelo número de meios internacionais que os cobrem, com pelo menos um facto por grande região do mundo quando existe. Atualizado a cada 6 horas.",
-        "de": "Die wichtigsten geopolitischen Ereignisse der letzten 7 Tage weltweit: höchstens zwanzig, automatisch danach ausgewählt, wie viele internationale Medien darüber berichten, mit mindestens einem Ereignis pro Weltregion, wenn es eines gibt. Alle 6 Stunden aktualisiert.",
-        "ru": "Главные геополитические события последних 7 дней по всему миру: не больше двадцати, отобранных автоматически по числу международных СМИ, которые о них пишут, и хотя бы по одному на каждый крупный регион мира, если такое событие есть. Обновление каждые 6 часов."})}</p>
-<p class="news-updated">{bn.L("Dernière mise à jour", "Last update")} : {e(updated)} ({bn.L("heure de Paris", "Paris time")}) · {period}</p>
-{render_filter(facts) if facts else ""}
+        "fr": "Les faits géopolitiques marquants de la semaine, du mois et de l'année, dans le monde entier : une vingtaine au plus par période, choisis automatiquement d'après leur place dans l'actualité internationale, avec au moins un fait par grande région du monde quand il y en a un. Mise à jour toutes les 6 heures.",
+        "en": "The key geopolitical events of the week, the month and the year, worldwide: twenty at most per period, picked automatically by their prominence in international news, with at least one event per major world region when there is one. Updated every 6 hours.",
+        "es": "Los hechos geopolíticos más destacados de la semana, del mes y del año, en todo el mundo: una veintena como máximo por periodo, elegidos automáticamente según su peso en la actualidad internacional, con al menos un hecho por gran región del mundo cuando lo hay. Actualizado cada 6 horas.",
+        "pt": "Os factos geopolíticos mais marcantes da semana, do mês e do ano, no mundo inteiro: uma vintena no máximo por período, escolhidos automaticamente pelo seu peso na atualidade internacional, com pelo menos um facto por grande região do mundo quando existe. Atualizado a cada 6 horas.",
+        "de": "Die wichtigsten geopolitischen Ereignisse der Woche, des Monats und des Jahres weltweit: höchstens zwanzig pro Zeitraum, automatisch nach ihrem Gewicht in den internationalen Nachrichten ausgewählt, mit mindestens einem Ereignis pro Weltregion, wenn es eines gibt. Alle 6 Stunden aktualisiert.",
+        "ru": "Главные геополитические события недели, месяца и года по всему миру: не больше двадцати за период, отобранных автоматически по их месту в международных новостях, и хотя бы по одному на каждый крупный регион мира, если такое событие есть. Обновление каждые 6 часов."})}</p>
+<p class="news-updated">{bn.L("Dernière mise à jour", "Last update")} : {e(updated)} ({bn.L("heure de Paris", "Paris time")})</p>
+{tabs}
+{render_filter(facts, [c for v in longer.values() for c in v]) if facts or longer else ""}
 
+<div class="geo-panel is-active" data-period="week" id="semaine">
 <section class="news-section">
-  <h3>{L5("Les faits de la semaine", "This week's events", "Los hechos de la semana", "Os factos da semana", "Die Ereignisse der Woche", "События недели")}</h3>
+  <h3>{L5(*PERIOD_TITLES["week"])}</h3>
+  <p class="news-updated">{period}</p>
   <p class="tools-theme__desc">{LD({
       "fr": "Rangés par catégorie, puis par nombre de médias qui en parlent. Les titres sont ceux des articles, dans leur langue de publication (l'anglais) ; clique dessus pour ouvrir la fiche du fait, ou sur un média pour lire son article.",
       "en": "Grouped by category, then ranked by how many outlets cover them. Headlines are the articles' own, in their language of publication (English); click it to open the event's sheet, or an outlet to read its article.",
@@ -953,6 +1183,8 @@ def build_body(facts, archive, status, now, root):
   {history}
   {listing}
 </section>
+</div>
+{panels}
 
 <section class="news-section">
   <h3>{bn.L("Sources et méthode", "Sources and method")}</h3>
@@ -1058,8 +1290,11 @@ def main(argv=None):
     items = merge(archive, fresh, now)
     week, facts = week_facts(items, now)
     chosen = select(facts)
+    longer, live = ({}, False) if args.offline else load_periods(now)
+    status["wikipedia"] = "ok" if live else "erreur"
     template = (root / "about" / "index.html").read_text(encoding="utf-8")
-    page = retarget(template, build_body(chosen, items, status, now, root), render_fiches(chosen, root))
+    page = retarget(template, build_body(chosen, items, status, now, root, longer),
+                    render_fiches(chosen, root, [c for v in longer.values() for c in v]))
     out = root / "geopolitics" / "index.html"
     out.parent.mkdir(exist_ok=True)
     out.write_text(page, encoding="utf-8")
@@ -1068,6 +1303,15 @@ def main(argv=None):
     (root / "data" / "geo-archive.json").write_text(
         json.dumps({"updated": now.isoformat(timespec="seconds"), "items": clean}, ensure_ascii=False,
                    separators=(",", ":")), encoding="utf-8")
+    if longer:
+        (root / "data" / "geo-periods.json").write_text(
+            json.dumps({"updated": now.isoformat(timespec="seconds"), **longer}, ensure_ascii=False, separators=(",", ":")),
+            encoding="utf-8")
+    for k, v in longer.items():
+        print(f"{k} : {len(v)} faits")
+        for c in v:
+            print(f"  {period_span(c):<24} {c['cat']}/{c['kind']} {c['region']} {','.join(c['countries']) or '-'} {c['days']}j "
+                  f"{c['n_outlets']} médias  {period_title(c, 'fr')[:110]}")
     # journal du build : de quoi vérifier le tri et le regroupement sur les vraies données
     per_region = Counter(c["region"] for c in facts if len(c["sources"]) >= 2)
     print(f"semaine : {len(week)} articles, {len(facts)} faits dont {sum(per_region.values())} repris par "

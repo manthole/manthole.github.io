@@ -322,6 +322,113 @@ class Fiches(unittest.TestCase):
         self.assertNotIn("<img src=x", bg.render_fiches(bg.cluster([it]), ROOT))
 
 
+DAY = """{{Current events|year=2026|month=12|day=20|content=
+<!-- All news items below this line -->
+'''Armed conflicts and attacks'''
+*[[Russian invasion of Ukraine]]
+**[[Kyiv strikes (2022–present)|Kyiv strikes]]
+***Three people are killed in a [[Russia]]n attack on [[Kyiv]], [[Ukraine]]. [https://www.reuters.com/x (Reuters)] [https://bbc.com/y (''BBC News'')]
+*Gunmen <b onclick="x">kill</b> 5 soldiers in [[Mali]]. [javascript:alert(1) (Bad)] [https://apnews.com/z ([[Associated Press|AP]])]
+'''Sports'''
+*[[2026 FIFA World Cup]]
+**Spain wins. [https://a.example/c (AP)]
+}}"""
+YEAR = """intro
+==Events==
+* [[January 3]] – [[2026 United States intervention in Venezuela|The United States strikes Venezuela]] and captures its president.<ref name="a">{{cite|x}}</ref><ref name="b"/>
+* [[January 27]]
+** The [[European Union]] and [[India]] sign a trade agreement.
+* [[February 16]] to 21 – The [[India AI Impact Summit 2026|AI Impact Summit]] takes place in New Delhi, India.
+==Births==
+* [[January 5]] – someone was born in France on this day"""
+
+
+class Periods(unittest.TestCase):
+    def test_day_page(self):
+        evs = bg.periods.parse_day(DAY, NOW.date())
+        self.assertEqual(len(evs), 2)                                    # le sport est écarté
+        self.assertEqual(evs[0]["topics"], ["Russian invasion of Ukraine", "Kyiv strikes (2022–present)"])
+        self.assertEqual(evs[0]["text"], "Three people are killed in a Russian attack on Kyiv, Ukraine.")
+        self.assertEqual([s[0] for s in evs[0]["sources"]], ["Reuters", "BBC News"])
+        self.assertEqual(evs[1]["topics"], [])
+        self.assertEqual([s[0] for s in evs[1]["sources"]], ["AP"])      # lien javascript: ignoré
+        self.assertNotIn("<", evs[1]["text"])
+
+    def test_year_page(self):
+        evs = bg.periods.parse_year(YEAR, 2026)
+        self.assertEqual([x["day"].isoformat() for x in evs], ["2026-01-03", "2026-01-27", "2026-02-16"])
+        self.assertTrue(evs[2]["text"].startswith("The AI Impact Summit"))
+        self.assertNotIn("ref", evs[0]["text"])
+
+    def test_event_articles(self):
+        for t in ["2026 Iran war", "Gaza war", "Sudanese civil war (2023–present)", "Greenland crisis"]:
+            self.assertTrue(bg.periods.is_event(t, 2026), t)
+        for t in ["Cyberattack", "Economic sanctions", "2019 Bougainvillean independence referendum", "France"]:
+            self.assertFalse(bg.periods.is_event(t, 2026), t)
+
+    def test_same_war_under_two_articles_is_one_fact(self):
+        pe = bg.periods
+        ev = {"day": NOW.date(), "section": "Armed conflicts", "topics": [], "links": [], "sources": [["AP", "https://apnews.com/z"]]}
+        a = pe.make_fact("Russo-Ukrainian war", [dict(ev, text="Russia raises tariffs on Ukraine trade.")], bg, "f-y-")
+        b = pe.make_fact("Russo-Ukrainian war (2022–present)", [dict(ev, text="Russia attacks Kyiv."), dict(
+            ev, text="Ukraine strikes Russia.", day=NOW.date() - dt.timedelta(days=3))], bg, "f-y-")
+        self.assertEqual(a["kind"], "conflict")                          # le nom de l'article tranche
+        old = pe.resolve, pe.sitelinks
+        pe.resolve, pe.sitelinks = (lambda ts: {t: (t, None) for t in ts}), (lambda ids: {})
+        try:
+            got = pe.combine(pe.enrich([a, b]), bg, "f-y-")
+        finally:
+            pe.resolve, pe.sitelinks = old
+        self.assertEqual([(f["title"]["en"], f["days"]) for f in got], [("Russo-Ukrainian war (2022–present)", 2)])
+
+    def test_hostile_wikitext_is_fast(self):
+        import time
+        t = time.perf_counter()
+        for bad in ("{{" * 20000, "[[" * 20000, "<ref" * 20000, "*" * 50000, "[http://a " * 5000, "(" * 50000, "'''" * 20000):
+            bg.periods.parse_day(bad + "\n* " + bad, NOW.date())
+            bg.periods.parse_year("* [[January 3]] – " + bad, 2026)
+            bg.periods.tidy(bad[:3000])
+        self.assertLess(time.perf_counter() - t, 5)
+
+    def build(self):
+        """Construction complète avec une fausse API : 365 jours identiques et une page d'année."""
+        pe = bg.periods
+
+        def api(host, **p):
+            if p["action"] == "wbgetentities":
+                return {"entities": {q: {"sitelinks": {"enwiki": {"title": q[1:]}, "frwiki": {"title": "Fr " + q[1:]}}} for q in p["ids"].split("|")}}
+            titles = p["titles"].split("|")
+            if p["prop"] == "revisions":
+                return {"query": {"pages": [{"title": t, "revisions": [{"slots": {"main": {"content": YEAR if t.isdigit() else DAY}}}]} for t in titles]}}
+            if p["prop"] == "extracts":
+                return {"query": {"pages": [{"title": t, "extract": f"Introduction de {t} <script>alert(1)</script> assez longue pour être affichée ici."} for t in titles]}}
+            return {"query": {"pages": [{"title": t, "pageprops": {"wikibase_item": "Q" + t}} for t in titles]}}
+        old, pe.api = pe.api, api
+        try:
+            return pe.build(NOW, bg, log=lambda *_: None)
+        finally:
+            pe.api = old
+
+    def test_build_and_render(self):
+        got = json.loads(json.dumps(self.build()))                       # tel que publié puis relu
+        self.assertTrue(got["month"] and got["year"])
+        self.assertLessEqual(max(len(got["month"]), len(got["year"])), bg.MAX_FACTS)
+        every = got["month"] + got["year"]
+        self.assertTrue(all(bg.valid_period_fact(c) for c in every))
+        self.assertFalse(bg.valid_period_fact(dict(every[0], id="x\"><script>")))
+        ukraine = next(c for c in got["month"] if c["title"]["en"] == "Russian invasion of Ukraine")
+        self.assertEqual(ukraine["title"]["fr"], "Fr Russian invasion of Ukraine")
+        self.assertTrue(any("Venezuela" in c["title"]["en"] for c in got["year"]))
+        week_facts = bg.select(bg.cluster(week()))
+        page = bg.build_body(week_facts, week(), {}, NOW, ROOT, got) + bg.render_fiches(week_facts, ROOT, every)
+        self.assertNotIn("<script>alert", page)
+        for c in every:
+            self.assertIn(f'href="#{c["id"]}"', page)
+            self.assertEqual(page.count(f'id="{c["id"]}"'), 1)
+        self.assertEqual(page.count('class="geo-panel'), 3)
+        self.assertIn("CC BY-SA 4.0", page)
+
+
 class Page(unittest.TestCase):
     def test_render_escapes_and_has_six_languages(self):
         it = item("Israel and <script>alert(1)</script> Lebanon ceasefire talks", "bbc", 2)

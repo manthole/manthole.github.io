@@ -1,16 +1,31 @@
-/* Page Géopolitique : filtres par catégorie et par région, combinables.
-   Sans JavaScript, les filtres restent masqués et tous les faits sont affichés, par catégorie. */
+/* Page Géopolitique : période (semaine, mois, année) et filtres par catégorie et par région, combinables.
+   Sans JavaScript, les boutons restent masqués et tous les faits sont affichés, par période et par catégorie.
+   Adresses directes : /geopolitics/#mois et /geopolitics/#annee. */
 (function () {
   "use strict";
   document.documentElement.classList.add("geo-js");
   var chosen = { cat: "all", region: "all" };
+
+  var panels = Array.prototype.slice.call(document.querySelectorAll(".geo-panel"));
+  if (!panels.length) return;
+
+  function active() { return document.querySelector(".geo-panel.is-active") || panels[0]; }
+
+  function show(period) {
+    panels.forEach(function (p) { p.classList.toggle("is-active", p.getAttribute("data-period") === period); });
+    each("[data-geo-period]", function (b) {
+      b.setAttribute("aria-pressed", b.getAttribute("data-geo-period") === period ? "true" : "false");
+    });
+    apply();
+  }
 
   function each(selector, fn) { Array.prototype.forEach.call(document.querySelectorAll(selector), fn); }
 
   function apply() {
     var shown = 0;
     var counts = { cat: { all: 0 }, region: { all: 0 } };
-    each(".geo-cat", function (section) {
+    var panel = active();
+    Array.prototype.forEach.call(panel.querySelectorAll(".geo-cat"), function (section) {
       var cat = section.getAttribute("data-cat");
       var catOk = chosen.cat === "all" || chosen.cat === cat;
       var visible = 0;
@@ -36,11 +51,17 @@
         b.disabled = n === 0 && key !== chosen[group] && key !== "all";
       });
     });
-    var none = document.getElementById("geo-none");
+    var none = panel.querySelector(".geo-none");
     if (none) none.hidden = shown > 0;
   }
 
   document.addEventListener("click", function (e) {
+    var tab = e.target.closest("[data-geo-period]");
+    if (tab) {
+      show(tab.getAttribute("data-geo-period"));
+      history.replaceState(null, "", location.pathname + location.search + (active() === panels[0] ? "" : "#" + active().id));
+      return;
+    }
     var b = e.target.closest("[data-geo-cat], [data-geo-region]");
     if (!b) return;
     var group = b.hasAttribute("data-geo-cat") ? "cat" : "region";
@@ -49,6 +70,8 @@
     apply();
   });
 
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", apply);
-  else apply();
+  // le script est chargé en « defer » : la page est déjà lue
+  var target = document.getElementById(location.hash.slice(1) || "_");
+  var start = target && target.classList.contains("geo-panel") ? target : panels[0];
+  show(start.getAttribute("data-period"));
 })();
