@@ -72,8 +72,8 @@ SOURCES = [
      "feeds": ["https://www.euronews.com/rss?level=theme&name=news"]},
     {"id": "npr", "name": "NPR", "cc": "US", "home": "https://www.npr.org/sections/world/",
      "feeds": ["https://feeds.npr.org/1004/rss.xml"]},
-    {"id": "cbc", "name": "CBC News", "cc": "CA", "home": "https://www.cbc.ca/news/world",
-     "feeds": ["https://www.cbc.ca/webfeed/rss/rss-world"]},
+    {"id": "globalnews", "name": "Global News", "cc": "CA", "home": "https://globalnews.ca/world/",
+     "feeds": ["https://globalnews.ca/world/feed/"]},
     {"id": "mercopress", "name": "MercoPress", "cc": "UY", "home": "https://en.mercopress.com",
      "feeds": ["https://en.mercopress.com/rss/"]},
     {"id": "africanews", "name": "Africanews", "cc": "CG", "home": "https://www.africanews.com",
@@ -83,9 +83,9 @@ SOURCES = [
     {"id": "cna", "name": "CNA", "cc": "SG", "home": "https://www.channelnewsasia.com",
      "feeds": ["https://www.channelnewsasia.com/api/v1/rss-outbound-feed?_format=xml&category=6511",
                "https://www.channelnewsasia.com/api/v1/rss-outbound-feed?_format=xml&category=6311"]},
-    {"id": "yonhap", "name": "Yonhap", "cc": "KR", "home": "https://en.yna.co.kr",
+    {"id": "yonhap", "name": "Yonhap", "cc": "KR", "home": "https://en.yna.co.kr", "domestic": True,
      "feeds": ["https://en.yna.co.kr/RSS/news.xml"]},
-    {"id": "japantimes", "name": "The Japan Times", "cc": "JP", "home": "https://www.japantimes.co.jp",
+    {"id": "japantimes", "name": "The Japan Times", "cc": "JP", "home": "https://www.japantimes.co.jp", "domestic": True,
      "feeds": ["https://www.japantimes.co.jp/feed/"]},
     {"id": "rnz", "name": "RNZ", "cc": "NZ", "home": "https://www.rnz.co.nz/news/world",
      "feeds": ["https://www.rnz.co.nz/rss/world.xml", "https://www.rnz.co.nz/rss/pacific.xml"]},
@@ -93,6 +93,8 @@ SOURCES = [
      "feeds": ["https://news.un.org/feed/subscribe/en/news/all/rss.xml"]},
 ]
 SOURCE_NAMES = {s["id"]: s["name"] for s in SOURCES}
+# médias nationaux (« domestic ») : un titre comme « Lee chairs meeting… » parle de leur pays
+DOMESTIC = {s["id"]: s["cc"] for s in SOURCES if s.get("domestic")}
 PRIORITY = {s["id"]: i for i, s in enumerate(SOURCES)}
 
 # --------------------------------------------------------------------------- tri des articles
@@ -116,6 +118,13 @@ CULTURE = re.compile(
     r"\b(?:film|movie|box office|actor|actress|singer|rapper|album|concert|oscars?|grammys?|celebrity|"
     r"k-pop|netflix|hollywood|bollywood|fashion|recipe|restaurant|chef|horoscope)\b", re.I)
 # Ce qui fait un fait géopolitique : relations entre États, pouvoir, conflits, droits, frontières.
+# Drames, accidents, catastrophes, épidémies, crimes : écartés quand le titre ne dit rien de politique
+# (« Stampede at Christmas charity event… », « Retirement home fire kills 14… »).
+MISHAP = re.compile(
+    r"\b(?:fires?|blaze|stampede|crush|crash\w*|collid\w*|collision|derail\w*|earthquake|quake|floods?|flooding|"
+    r"landslides?|storms?|cyclone|hurricane|typhoon|tornado|wildfires?|heatwave|drought|volcan\w*|eruption|"
+    r"avalanche|explosion|blast|outbreak|epidemic|ebola|cholera|measles|virus|disease|shooting|shooter|"
+    r"stabbing|murder\w*|homicide|drown\w*|accident)\b", re.I)
 GEO = re.compile(r"\b(?:" + "|".join([
     r"wars?", r"wartime", r"warplanes?", r"warships?", r"ceasefires?", r"cease-fire", r"truce", r"armistice",
     r"peace", r"talks", r"negotiat\w*", r"mediat\w*", r"summits?", r"treat(?:y|ies)", r"accords?", r"pacts?",
@@ -216,7 +225,8 @@ def classify(title, summary, url):
     ot, os_ = geo.organisations(title), geo.organisations(head)
     if not (ct or cs or ot or os_):
         return None
-    if not (GEO.search(title) or GEO.search(summary[:500])):
+    geo_title = GEO.search(title)
+    if not geo_title and (MISHAP.search(title) or not GEO.search(summary[:500])):
         return None
     return {"cs": [c for c, _ in cs.most_common(6)], "os": os_[:4]}
 
@@ -248,6 +258,9 @@ def items_from_feed(source, data, now):
         tags = classify(title, summary, url)
         if not tags:
             continue
+        home = DOMESTIC.get(source["id"])
+        if home and not (set(geo.countries(title)) - {"US"}) and home not in tags["cs"]:
+            tags["cs"] = [home] + tags["cs"][:5]
         # du résumé, on ne garde que des faits extraits : pays, organisations, quelques mots-clés
         tw = set(words(title))
         terms = []
@@ -463,13 +476,11 @@ def describe(members, vecs):
     if weights:
         top = weights.most_common(1)[0][1]
         involved = [c for c, w in weights.most_common() if w >= 0.3 * top][:4]
-    # Les États-Unis agissent partout : quand un autre pays est autant cité qu'eux, c'est lui qui
-    # situe le fait (navires américains au large de Cuba : Amérique latine). Quand les États-Unis
-    # dominent (une loi américaine qui vise la Chine), le fait est classé « Monde ».
+    # Les États-Unis agissent partout : quand un autre pays est concerné, c'est lui qui situe le fait
+    # (navires américains au large de Cuba : Amérique latine ; trêve commerciale avec la Chine : Asie).
     core = [c for c in involved if c != "US"] or involved
     region = geo.WORLD
-    us_led = "US" in involved and len(involved) > 1 and sum(weights[c] for c in core) < weights["US"]
-    if core and not us_led:
+    if core:
         by_region = Counter()
         for c in core:
             by_region[geo.COUNTRIES[c]] += weights[c]
@@ -477,7 +488,7 @@ def describe(members, vecs):
         region = ranked[0][0]
         if len(ranked) > 1 and ranked[1][1] >= 0.8 * ranked[0][1]:
             region = geo.WORLD
-    elif orgs and not us_led:
+    elif orgs:
         region = geo.ORG_REGION[orgs.most_common(1)[0][0]]
 
     def lead_score(pair):

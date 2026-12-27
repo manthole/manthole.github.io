@@ -89,6 +89,26 @@ class Classify(unittest.TestCase):
         for t, url in cases:
             self.assertIsNone(bg.classify(t, "", url), t)
 
+    def test_mishaps_without_politics_are_left_out(self):
+        summary = "Police said the government would investigate; the president sent condolences."
+        for t in ["Stampede at Christmas charity event in Nigeria leaves at least 19 dead",
+                  "Retirement home fire kills 14, injures eight in Brazil",
+                  "Congo's fastest-growing Ebola outbreak tops 7,000 deaths"]:
+            self.assertIsNone(bg.classify(t, summary, "https://example.org/a"), t)
+        # un drame qui est aussi un fait politique reste
+        self.assertIsNotNone(bg.classify("Serbia votes in presidential election in the wake of deadly factory blasts",
+                                         "", "https://example.org/a"))
+
+    def test_national_outlet_supplies_its_country(self):
+        xml = (b'<?xml version="1.0"?><rss version="2.0"><channel><item>'
+               b'<title>Lee chairs meeting to discuss follow-up measures from U.S. summit</title>'
+               b'<link>https://en.yna.co.kr/view/AEN1</link><pubDate>Sat, 27 Dec 2026 08:00:00 +0900</pubDate>'
+               b'<description>The president met ministers.</description></item></channel></rss>')
+        yonhap = next(s for s in bg.SOURCES if s["id"] == "yonhap")
+        got = bg.items_from_feed(yonhap, xml, NOW)
+        self.assertEqual(got[0]["cs"], ["KR"])
+        self.assertEqual(bg.cluster(got)[0]["region"], "as")
+
     def test_summary_can_supply_country_and_topic(self):
         tags = bg.classify("Talks collapse after midnight", "Negotiators from Armenia and Azerbaijan left Geneva.",
                            "https://example.org/a")
@@ -155,9 +175,7 @@ class Clustering(unittest.TestCase):
         cuba = cuba[0]
         self.assertEqual(cuba["region"], "la")
 
-    def test_region_when_the_us_dominates(self):
-        f = bg.cluster([item("US judge blocks Trump plan to deport Somali refugees", "guardian", 2)])[0]
-        self.assertEqual(f["region"], "world")
+    def test_korea_abbreviations(self):
         f = bg.cluster([item("Top diplomats of S. Korea, U.S. reaffirm commitment to alliance", "yonhap", 2)])[0]
         self.assertEqual(f["region"], "as")
 
