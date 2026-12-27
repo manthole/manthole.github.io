@@ -2546,6 +2546,7 @@
   --gap: clamp(20px, 2.4vw, 48px);
   --measure: 78ch;
   --head: 66px;
+  --toggle: 34px;
 }
 /* tout est en rem : le texte grandit avec l'écran (17 px à 1280, 18 à 1920, 20 à 2560) */
 @media (min-width: 1280px) { :root { font-size: clamp(106.25%, 70% + 0.35vw, 160%); } }
@@ -2569,9 +2570,19 @@
 }
 
 /* -- en-tête : 8 onglets -- */
+/* le thème place le menu au-dessus de tout : la liste des langues s'ouvrait derrière les onglets */
+@media (min-width: 700px) { :root .menu { z-index: auto; } :root .lang-menu { z-index: 5; } }
 @media (min-width: 1100px) {
   :root .menu__inner { padding: 0 6px; font-size: clamp(0.8rem, 0.42rem + 0.5vw, 1rem); }
   :root .menu__inner li { margin: 0 clamp(5px, 0.7vw, 16px); }
+  /* onglets au centre de l'écran : logo et réglages occupent deux côtés de même largeur
+     (si la place manque, les onglets se décalent au lieu de toucher le logo) */
+  :root .header__inner { display: grid; grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr); }
+  :root .header__right { display: contents; }
+  :root .logo-link { grid-area: 1 / 1; justify-self: start; }
+  :root .menu { grid-area: 1 / 2; }
+  :root .lang-menu { grid-area: 1 / 3; justify-self: end; margin-right: calc(var(--toggle) + 8px); }
+  :root .mode-toggle { grid-area: 1 / 3; justify-self: end; width: var(--toggle); margin: 0; }
 }
 @media (min-width: 1100px) and (max-width: 1279px) {
   :root .lang-switch__globe { display: none; }
@@ -2588,7 +2599,7 @@
   :root .logo-link { margin-right: auto; }
   :root .menu { order: 5; flex: 1 0 100%; min-width: 0; margin: 0 calc(-1 * var(--gutter)); overflow-x: auto; scrollbar-width: none; }
   :root .menu::-webkit-scrollbar { display: none; }
-  :root .menu__inner { justify-content: space-between; min-width: max-content; padding: 0 var(--gutter); font-size: 0.86rem; }
+  :root .menu__inner { justify-content: safe center; gap: clamp(0px, 3.4vw - 24px, 14px); min-width: max-content; padding: 0 var(--gutter); font-size: 0.86rem; }
   :root .menu__inner li { margin: 0; }
   :root .menu a { display: flex; align-items: center; min-height: 44px; padding: 0 6px; }
 }
@@ -2812,5 +2823,6 @@
   :root.geo-js .geo-periods { width: auto; }
   :root .geo-period { flex: 1; min-height: 44px; padding-inline: 4px; }
 }
+@media (pointer: coarse) { :root { --toggle: 40px; } }
 @media (pointer: coarse) { :root .post-content .l-toc a { min-height: 40px; display: inline-flex; align-items: center; } :root .geo-period { min-height: 42px; } }
 @media print { :root .tabbar { display: none; } }
