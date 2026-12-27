@@ -956,6 +956,18 @@ def render_selection(selection):
             + "".join(rows) + "</ol>")
 
 
+def render_toc(france):
+    """Sommaire de la page : colonne de gauche sur grand écran, ligne défilante sur téléphone."""
+    links = [("zero-days", ("Zero-days", "Zero-days", "Zero-days", "Zero-days", "Zero-Days", "Zero-day")),
+             ("semaine", ("Semaine", "Week", "Semana", "Semana", "Woche", "Неделя")),
+             ("en-france", ("En France", "In France", "En Francia", "Em França", "In Frankreich", "Во Франции")),
+             ("mois", ("Mois", "Month", "Mes", "Mês", "Monat", "Месяц")),
+             ("annee", ("Année", "Year", "Año", "Ano", "Jahr", "Год")),
+             ("sources", ("Sources", "Sources", "Fuentes", "Fontes", "Quellen", "Источники"))]
+    return ('<nav class="l-toc" aria-label="Sommaire / Contents">' + "".join(
+        f'<a href="#{i}">{L5(*t)}</a>' for i, t in links if france or i != "en-france") + "</nav>")
+
+
 def render_search(clusters, france=False):
     """Barre de recherche (filtrage dans le navigateur par js/news.js ; masquée sans JavaScript)."""
     counts = {}
@@ -1091,10 +1103,14 @@ def build_body(archive, kev, selection, status, now, fiches=None, top=None):
     return f"""<p class="tools-intro">{L(
         "La veille cyber du moment, mise à jour automatiquement toutes les 6 heures à partir de sources reconnues. Clique sur un sujet pour ouvrir sa fiche : type d'attaque, déroulé phase par phase, résumé à réexpliquer et liens vers les articles.",
         "Current cyber news, updated automatically every 6 hours from recognised sources. Click a story to open its sheet: attack type, phase-by-phase sequence, a summary to explain it, and links to the articles.")}</p>
+<div class="l-dash">
+<div class="l-rail">
 <p class="news-updated">{L("Dernière mise à jour", "Last update")} : {e(updated)} ({L("heure de Paris", "Paris time")})</p>
 {render_search(zero_news + week + fr_big + fr_other + month + year, france=bool(fr_big or fr_other))}
-
-<section class="news-section">
+{render_toc(bool(fr_big or fr_other))}
+</div>
+<div class="l-feed">
+<section class="news-section" id="zero-days">
   <h3>{L("Failles zero-day et exploitées activement", "Zero-day and actively exploited flaws")}</h3>
   <p class="tools-theme__desc">{L(
       "Le catalogue officiel de la CISA (agence américaine de cybersécurité) recense les failles dont l'exploitation par des attaquants est confirmée. C'est la liste à patcher en priorité.",
@@ -1104,7 +1120,7 @@ def build_body(archive, kev, selection, status, now, fiches=None, top=None):
   {render_clusters(zero_news, 12, "Aucun article sur une faille zero-day ces 30 derniers jours.", "No zero-day article in the last 30 days.", fiches)}
 </section>
 
-<section class="news-section">
+<section class="news-section" id="semaine">
   <h3>{L("Grosses attaques de la semaine", "Major attacks this week")}</h3>
   <p class="tools-theme__desc">{L("Les 7 derniers jours, classées par nombre de sources qui en parlent.", "The last 7 days, ranked by how many sources cover them.")}</p>
   {render_clusters(week, 10, "Rien de notable cette semaine pour l'instant.", "Nothing notable this week so far.", fiches)}
@@ -1112,20 +1128,20 @@ def build_body(archive, kev, selection, status, now, fiches=None, top=None):
 
 {render_france(fr_big, fr_other, fiches)}
 
-<section class="news-section">
+<section class="news-section" id="mois">
   <h3>{L("Grosses attaques du mois", "Major attacks this month")}</h3>
   <p class="tools-theme__desc">{L("Les 30 derniers jours.", "The last 30 days.")}</p>
   {render_clusters(month, 12, "Pas encore assez d'historique.", "Not enough history yet.", fiches)}
 </section>
 
-<section class="news-section">
+<section class="news-section" id="annee">
   <h3>{L("Grosses attaques de l'année", "Major attacks this year")}</h3>
   <p class="tools-theme__desc">{L("Depuis le 1er janvier.", "Since January 1.")} {history}</p>
   {render_selection(selection)}
   {render_clusters(year, 15, "Pas encore assez d'historique.", "Not enough history yet.", fiches)}
 </section>
 
-<section class="news-section">
+<section class="news-section" id="sources">
   <h3>{L("Sources et méthode", "Sources and method")}</h3>
   <ul class="news-sources-list">{src_list}</ul>
   <p class="tools-theme__desc">{L(
@@ -1138,7 +1154,9 @@ def build_body(archive, kev, selection, status, now, fiches=None, top=None):
       "pt": "Secção «Em França»: um tema aparece se o título citar uma grande organização francesa (lista feita à mão: CAC 40, bancos, seguradoras, operadoras, distribuição, transportes, energia, defesa, grandes organismos públicos) ou uma organização situada em França. Le Monde Informatique e LeMagIT completam as fontes desta secção.",
       "de": "Rubrik „In Frankreich“: Eine Meldung erscheint dort, wenn ihr Titel eine große französische Organisation nennt (von Hand erstellte Liste: CAC 40, Banken, Versicherer, Netzbetreiber, Handel, Verkehr, Energie, Verteidigung, große Behörden) oder eine Organisation in Frankreich. Le Monde Informatique und LeMagIT ergänzen die Quellen für diese Rubrik.",
       "ru": "Раздел «Во Франции»: тема попадает туда, если в заголовке названа крупная французская организация (список составлен вручную: CAC 40, банки, страховщики, операторы связи, ритейл, транспорт, энергетика, оборона, крупные госорганы) или организация, расположенная во Франции. Le Monde Informatique и LeMagIT дополняют источники для этого раздела."})}</p>
-</section>"""
+</section>
+</div>
+</div>"""
 
 
 def retarget(template, body, extra=""):

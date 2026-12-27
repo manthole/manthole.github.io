@@ -6,6 +6,15 @@
   "use strict";
   var root = document.documentElement;
   root.classList.add("news-js");
+  /* texte d'aide de la recherche : suit la langue du site */
+  function placeholders() {
+    document.querySelectorAll("[data-ph-fr]").forEach(function (el) {
+      el.placeholder = el.getAttribute("data-ph-" + root.lang) || el.getAttribute("data-ph-en") || "";
+    });
+  }
+  new MutationObserver(placeholders).observe(root, { attributes: true, attributeFilter: ["lang"] });
+  document.addEventListener("DOMContentLoaded", placeholders);
+
   var current = null;
   var opener = null;
   var ID = /^[fk]-[a-z0-9-]{1,40}$/;

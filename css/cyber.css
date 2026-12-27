@@ -1754,19 +1754,6 @@
 }
 /* libellés de menu plus longs selon la langue (« Über mich », « Lebenslauf ») : jamais sur deux lignes */
 :root .menu__inner a { white-space: nowrap; }
-/* entre la vue mobile (≤ 684 px) et 1000 px : menu plus serré pour les langues aux libellés longs */
-@media (min-width: 685px) and (max-width: 1000px) {
-  :root .menu__inner { padding: 0 4px; font-size: 0.88rem; }
-  :root .menu__inner li { margin: 0 6px; }
-  :root .lang-menu { margin-left: 8px; }
-  :root .lang-switch__globe { display: none; }
-}
-@media (min-width: 685px) and (max-width: 800px) {
-  :root .menu__inner li { margin: 0 4px; }
-  :root .menu__inner { font-size: 0.82rem; }
-  :root .logo__text { font-size: 0.95em; }
-}
-
 /* =====================================================================
    Mode clair (html[data-theme="light"], posé par js/lang.js).
    Le mode sombre reste le mode par défaut. Les terminaux et blocs de code
@@ -1902,7 +1889,6 @@
 :root[data-theme="light"] .mode-toggle__sun { opacity: 0; transform: rotate(90deg) scale(0.4); }
 :root[data-theme="light"] .mode-toggle__moon { opacity: 1; transform: none; }
 @media (max-width: 684px) { :root .mode-toggle { order: 2; margin: 0 8px 0 0; } }
-@media (min-width: 685px) and (max-width: 1000px) { :root .mode-toggle { margin-left: 6px; } }
 
 /* bascule animée : cercle qui s'étend depuis le bouton (View Transitions, si disponible) */
 ::view-transition-old(root),
@@ -1936,48 +1922,6 @@
 :root .x-step__meta a { color: var(--k); border-bottom: 1px solid color-mix(in srgb, var(--k) 40%, transparent); text-decoration: none; }
 :root .rt-res .x-row__title { flex: 0 0 auto; font-family: var(--mono); font-weight: 700; }
 :root .rt-res__desc { flex: 1 1 260px; font-size: 0.88rem; color: var(--muted); }
-
-/* ---------- En-tête : 8 onglets ----------
-   Grand écran : en-tête plus large que le contenu pour que tout tienne sur une ligne.
-   De 1040 à 1239 px : en-tête de toute la largeur, menu plus serré.
-   Jusqu'à 1039 px : menu ☰ déroulant, comme sur téléphone. Le script du thème lit --phoneWidth
-   sur <body> pour savoir quand masquer le menu et afficher le bouton ☰. */
-:root .header__inner { width: 1180px; }
-:root body { --phoneWidth: (max-width: 1039px); }
-@media (min-width: 1040px) and (max-width: 1239px) {
-  :root .header__inner { width: calc(100vw - 32px); }
-  :root .menu__inner { padding: 0; font-size: 0.82rem; }
-  :root .menu__inner li { margin: 0 6px; }
-  :root .lang-menu { margin-left: 8px; }
-  :root .lang-switch__globe { display: none; }
-}
-@media (min-width: 685px) and (max-width: 1039px) {
-  :root .header__right { flex-direction: row-reverse; }
-  :root .menu {
-    position: absolute;
-    top: calc(100% + 8px);
-    right: 16px;
-    z-index: 9999;
-    min-width: 180px;
-    margin: 0;
-    padding: 6px;
-    background: var(--surface);
-    border: 1px solid var(--border-strong);
-    border-radius: 8px;
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
-  }
-  :root .menu__inner { flex-direction: column; align-items: stretch; padding: 0; font-size: 1rem; }
-  :root .menu__inner li { margin: 0; padding: 0; }
-  :root .menu a { display: block; padding: 8px 12px; border-radius: 6px; font-size: 0.9rem; }
-  :root .menu a::after { display: none; }
-  :root .menu a:hover { background: var(--accent-dim); }
-  :root .menu-trigger { display: block; }
-  :root .lang-menu { order: 1; margin-left: 0; }
-  :root .mode-toggle { order: 2; margin: 0 8px 0 0; }
-  :root .lang-switch__globe { display: inline; }
-  :root .logo__text { font-size: 1em; }
-  :root[data-theme="light"] .menu { box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14); }
-}
 
 /* =====================================================================
    Explications interactives (js/explain.js) : schéma de séquence pas à pas,
@@ -2468,11 +2412,6 @@
   :root .post-content a.news-open .news-cta { flex: none; margin-left: auto; }
 }
 
-/* Tablette en portrait : un peu plus de largeur utile */
-@media (min-width: 700px) and (max-width: 1023px) {
-  :root main.post, :root .post { max-width: calc(100vw - 64px); }
-}
-
 /* Écrans tactiles : cibles d'au moins 40 px */
 @media (pointer: coarse) {
   :root :is(.lang-switch, .mode-toggle) { min-height: 40px; min-width: 40px; }
@@ -2491,8 +2430,6 @@
 @media (max-width: 900px) {
   :root .seq__note:is(.n-1, .n-2, .n-3, .n-1-2, .n-2-3) { grid-column: 1 / -1; }
 }
-/* grands écrans : texte un peu plus grand (tout est en rem, la colonne garde sa largeur → ~75 caractères par ligne) */
-@media (min-width: 1280px) { :root { font-size: 106.25%; } }
 :root .kcalc__fine code { font-size: 0.95em; }
 
 /* ---------- Actus : barre de recherche (js/news.js ; masquée sans JavaScript) ---------- */
@@ -2594,3 +2531,286 @@
   :root .news-chip { flex: none; }
 }
 @media (pointer: coarse) { :root .post-content a.news-open { padding-block: 8px; } }
+
+/* =====================================================================
+   Mise en page : toute la largeur de l'écran, du téléphone au très grand écran.
+   Principe : les pages occupent toute la largeur, mais jamais une ligne de texte ;
+   l'espace gagné sert à placer côte à côte ce qui se lit ensemble (outil et explication,
+   filtres et faits, schéma et commentaire).
+     téléphone  < 700 px   une colonne, barre de navigation en bas
+     tablette   700-1099   onglets visibles sur une 2e ligne, contenus sur deux colonnes
+     ordinateur >= 1100    mise en page propre à chaque type de page
+   ===================================================================== */
+:root {
+  --gutter: clamp(16px, 3.2vw, 76px);
+  --gap: clamp(20px, 2.4vw, 48px);
+  --measure: 78ch;
+  --head: 66px;
+}
+/* tout est en rem : le texte grandit avec l'écran (17 px à 1280, 18 à 1920, 20 à 2560) */
+@media (min-width: 1280px) { :root { font-size: clamp(106.25%, 70% + 0.35vw, 160%); } }
+
+/* -- cadre commun -- */
+:root .header { box-sizing: border-box; min-height: var(--head); padding: 10px var(--gutter); }
+@media (max-width: 1099px) { :root :is(.lang-switch, .mode-toggle) { min-height: 40px; min-width: 40px; } }
+:root .header__inner, :root .footer__inner { width: 100%; max-width: none; }
+:root .footer { padding-inline: var(--gutter); }
+:root body { --phoneWidth: (max-width: 699px); }
+:root main.post, :root main.posts { width: 100%; max-width: none; margin: 0; padding: clamp(18px, 2vw, 36px) var(--gutter) 48px; }
+:root .content:has(> main.post, > main.posts) { justify-content: flex-start; align-items: stretch; }
+:root main.post > article > .post-title { margin-top: 0; }
+:root main :is(.tools-intro, .x-lead, .x-step-note, .tools-theme__desc, .news-updated, .fiche__legal, .tool-privacy) { max-width: var(--measure); }
+:root main.post > .post-info:not(:has(a, span, svg, time)) { display: none; }
+:root [id] { scroll-margin-top: calc(var(--head) + 16px); }
+
+@media (min-width: 600px) {
+  :root .footer__content { flex-direction: row; flex-wrap: wrap; justify-content: center; }
+  :root .footer__content > *:not(:last-child)::after { content: "•"; padding: 0 5px; }
+}
+
+/* -- en-tête : 8 onglets -- */
+@media (min-width: 1100px) {
+  :root .menu__inner { padding: 0 6px; font-size: clamp(0.8rem, 0.42rem + 0.5vw, 1rem); }
+  :root .menu__inner li { margin: 0 clamp(5px, 0.7vw, 16px); }
+}
+@media (min-width: 1100px) and (max-width: 1279px) {
+  :root .lang-switch__globe { display: none; }
+  :root .menu__inner { padding: 0; font-size: clamp(0.74rem, 0.2rem + 0.8vw, 0.84rem); }
+  :root .menu__inner li { margin: 0 clamp(3px, 3.4vw - 34px, 7px); }
+  :root .lang-menu { margin-left: 6px; }
+}
+@media (min-width: 700px) and (max-width: 1099px) {
+  :root { --head: 104px; }
+  /* tablette : logo et réglages, puis tous les onglets sur leur propre ligne */
+  :root .header { padding-block: 10px 0; }
+  :root .header__inner { flex-wrap: wrap; row-gap: 4px; }
+  :root .header__right { display: contents; }
+  :root .logo-link { margin-right: auto; }
+  :root .menu { order: 5; flex: 1 0 100%; min-width: 0; margin: 0 calc(-1 * var(--gutter)); overflow-x: auto; scrollbar-width: none; }
+  :root .menu::-webkit-scrollbar { display: none; }
+  :root .menu__inner { justify-content: space-between; min-width: max-content; padding: 0 var(--gutter); font-size: 0.86rem; }
+  :root .menu__inner li { margin: 0; }
+  :root .menu a { display: flex; align-items: center; min-height: 44px; padding: 0 6px; }
+}
+@media (min-width: 700px) and (max-width: 767px) { :root .menu__inner { font-size: 0.8rem; } :root .menu a { padding: 0 3px; } }
+
+:root .post-content a.ex-cats__a { max-width: 100%; white-space: normal; }
+
+/* -- grilles de cartes -- */
+:root .x-cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr)); }
+@media (min-width: 1100px) { :root .x-cards { gap: 16px; } }
+
+/* ---------- Accueil ---------- */
+:root main[aria-role="main"] { box-sizing: border-box; width: 100%; max-width: 640px; }
+@media (min-width: 700px) {
+  :root main[aria-role="main"] { max-width: none; padding: 28px var(--gutter); }
+}
+@media (min-width: 1000px) {
+  :root main[aria-role="main"] {
+    display: grid;
+    grid-template-columns: minmax(320px, 5fr) minmax(0, 8fr);
+    gap: var(--gap);
+    align-items: stretch;
+    align-content: center;
+    grid-template-rows: minmax(min(64vh, 42rem), auto);
+    min-height: calc(100vh - var(--head) - 150px);
+  }
+  :root main[aria-role="main"] > div { display: flex; flex-direction: column; align-items: center; justify-content: center; box-sizing: border-box; width: 100%; margin: 0; }
+  :root main[aria-role="main"] h1 { margin-inline: 0; font-size: clamp(2.4rem, 3.4vw, 4rem); }
+  :root main[aria-role="main"] img.circle { width: clamp(132px, 12vw, 260px); height: auto; max-width: none; margin: 0; aspect-ratio: 1; }
+  :root main[aria-role="main"] > section.home-hub { display: flex; flex-direction: column; margin: 0; }
+  :root .home-now__item { padding-block: 11px; }
+  :root .home-cards { flex: 1; grid-auto-rows: minmax(11.5rem, 1fr); }
+  :root .home-cards .x-card { padding: clamp(14px, 1.1vw, 26px); }
+  :root .home-cards .x-card__title { font-size: 1.15rem; }
+}
+
+/* ---------- À propos : la frise se lit de gauche à droite ---------- */
+@media (min-width: 1000px) {
+  :root .post-content ol.x-steps--row, :root ol.x-steps--row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--gap); }
+  :root ol.x-steps--row::before { left: 18px; right: 12%; top: 17px; bottom: auto; width: auto; height: 2px; background: linear-gradient(90deg, var(--k), color-mix(in srgb, var(--k) 15%, transparent)); }
+  :root .post-content ol.x-steps--row > li, :root ol.x-steps--row > li { grid-template-columns: 1fr; gap: 8px; align-content: start; }
+}
+@media (min-width: 1100px) { :root .x-cards.site-cards:not(.home-cards) { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+
+/* ---------- Frises réparties en colonnes (Red Team, projets) ---------- */
+@media (min-width: 700px) {
+  :root .post-content:has(> .rt-warning) > ol.x-steps, :root .post-content > section.x-panel:not(.cv-head) ol.x-steps { padding: 0; }
+  :root .post-content:has(> .rt-warning) > ol.x-steps { columns: 3 20rem; column-gap: var(--gap); }
+  :root .post-content > ul.rt-res { columns: 2 20rem; column-gap: var(--gap); }
+  :root .post-content > ul.rt-res > li { break-inside: avoid; }
+  :root .post-content:has(> .rt-warning) > ol.x-steps::before, :root .post-content > section.x-panel:not(.cv-head) ol.x-steps::before { content: none; }
+  :root .post-content:has(> .rt-warning) > ol.x-steps > li, :root .post-content > section.x-panel:not(.cv-head) ol.x-steps > li { break-inside: avoid; }
+  :root .post-content:has(> .rt-warning) > ol.x-steps > li:not(:last-child)::before, :root .post-content > section.x-panel:not(.cv-head) ol.x-steps > li:not(:last-child)::before {
+    content: "";
+    position: absolute;
+    left: 17px;
+    top: 36px;
+    bottom: 0;
+    width: 2px;
+    background: color-mix(in srgb, var(--k) 45%, transparent);
+  }
+}
+
+/* ---------- Outils ---------- */
+@media (min-width: 1200px) {
+  /* les trois familles d'outils côte à côte */
+  :root .post-content:has(> .tools-theme) { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 var(--gap); align-items: start; }
+  :root .post-content:has(> .tools-theme) > .tools-intro { grid-column: 1 / -1; }
+}
+@media (min-width: 1100px) {
+  /* page d'un outil : l'outil et son fonctionnement, puis l'explication et les exercices liés */
+  :root .post-content:has(> .tool) { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(310px, 1fr); grid-template-rows: auto auto auto 1fr; gap: 0 var(--gap); align-items: start; }
+  :root .post-content:has(> .tool) > * { grid-column: 1 / -1; }
+  :root .post-content:has(> .tool) > .tool { grid-column: 1; grid-row: 3; margin-bottom: 0; }
+  :root .post-content:has(> .tool) > .tool-side { grid-column: 2; grid-row: 3 / span 2; }
+  :root .tool-side .tool-flow, :root .tool-side .tool-flow .x-h { margin-top: 0; }
+  :root .post-content:has(> .tool) > div[lang] { grid-column: 1; grid-row: 4; max-width: var(--measure); }
+}
+
+/* ---------- Exercices : deux ou trois thèmes par ligne ---------- */
+@media (min-width: 1300px) {
+  :root .post-content:has(> .ex-cat) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--gap); align-items: start; }
+  :root .post-content:has(> .ex-cat) > * { grid-column: 1 / -1; }
+  :root .post-content:has(> .ex-cat) > .ex-cat { grid-column: auto; }
+}
+/* la dernière carte d'une ligne prend la place restante : pas de trou */
+:root :is(.ex-cat, .tools-theme, .tool-learn) .x-cards { display: flex; flex-wrap: wrap; }
+:root :is(.ex-cat, .tools-theme, .tool-learn) .x-cards > li { display: flex; flex: 1 1 15.5rem; }
+:root :is(.ex-cat, .tools-theme, .tool-learn) .x-cards > li > .x-card { flex: 1; min-width: 0; }
+@media (min-width: 2100px) { :root .post-content:has(> .ex-cat) { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+/* ---------- Explications : schéma à gauche, étape commentée à droite ---------- */
+@media (min-width: 1100px) {
+  :root .post-content > section.ex { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(330px, 1fr); grid-template-rows: auto auto 1fr; gap: 0 var(--gap); }
+  :root .post-content > section.ex > .seq { grid-column: 1; grid-row: 1 / -1; margin: 0; }
+  :root .post-content > section.ex > :is(.ex-hint, .ex-controls, .ex-panels) { grid-column: 2; }
+  :root .post-content > section.ex > .ex-hint { margin-top: 0; text-align: left; }
+  :root .post-content > section.ex > .ex-controls { flex-wrap: wrap; justify-content: flex-start; }
+  :root .post-content > section.ex .ex-dots { order: -1; flex: 1 0 100%; justify-content: flex-start; }
+  :root .post-content > section.ex .ex-controls button { white-space: nowrap; }
+  /* « 30 secondes » et « pour aller plus loin » côte à côte */
+  :root .post-content:has(> section.ex) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: dense; gap: 0 var(--gap); align-items: start; }
+  :root .post-content:has(> section.ex) > * { grid-column: 1 / -1; }
+  :root .post-content:has(> section.ex) > .x-term, :root .post-content:has(> section.ex) > .x-h:has(+ .x-term) { grid-column: 1; }
+  :root .post-content:has(> section.ex) > .rt-res, :root .post-content:has(> section.ex) > .x-h:has(+ .rt-res) { grid-column: 2; columns: auto; }
+}
+
+/* ---------- Projets : chaque projet se lit en colonnes ---------- */
+:root .post-content pre.project__diagram { background: var(--code-bg); border: 1px solid var(--border); }
+@media (min-width: 1100px) {
+  :root .post-content > section.x-panel:not(.cv-head) { columns: 3 29.5rem; column-gap: var(--gap); padding: clamp(22px, 2vw, 36px); }
+  :root .x-panel pre.project__diagram { font-size: min(0.75rem, 0.6vw + 2.4px); }
+  :root .post-content > section.x-panel:not(.cv-head) > :is(pre, .x-term, .x-chips, .x-links) { break-inside: avoid; }
+  :root .post-content > section.x-panel:not(.cv-head) > :is(h3, h4, .x-kicker) { break-after: avoid; }
+}
+
+@media (min-width: 1860px) { :root .x-panel pre.project__diagram { padding-inline: 10px; font-size: 0.565vw; } }
+
+/* ---------- CV : repères à gauche, parcours à droite ---------- */
+@media (max-width: 1099px) { :root .cv :is(.cv-b, .cv-c) > .x-h:first-child { margin-top: 34px; } }
+@media (min-width: 1100px) {
+  :root .cv > div[lang] { grid-template-columns: minmax(290px, 1fr) minmax(0, 2.6fr); grid-template-rows: auto 1fr; gap: 0 var(--gap); }
+  :root[lang="fr"] .cv > div[lang="fr"], :root[lang="en"] .cv > div[lang="en"], :root[lang="es"] .cv > div[lang="es"],
+  :root[lang="pt"] .cv > div[lang="pt"], :root[lang="de"] .cv > div[lang="de"], :root[lang="ru"] .cv > div[lang="ru"] { display: grid; }
+  :root .cv-a { grid-column: 1; grid-row: 1; }
+  :root .cv-c { grid-column: 1; grid-row: 2; }
+  :root .cv-b { grid-column: 2; grid-row: 1 / span 2; }
+  :root .cv-kv { grid-template-columns: 1fr; gap: 4px; }
+}
+@media (min-width: 1700px) {
+  :root .cv-b { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); grid-template-rows: auto 1fr; grid-auto-flow: column; gap: 0 var(--gap); }
+  :root .cv-b > .x-h { margin-top: 8px; }
+}
+
+/* ---------- Actus et Géopolitique : repères et filtres à gauche, faits à droite ---------- */
+:root .l-toc { display: flex; gap: 6px; margin: 0 0 22px; overflow-x: auto; scrollbar-width: none; }
+:root .l-toc::-webkit-scrollbar { display: none; }
+:root .post-content .l-toc a { flex: none; padding: 6px 12px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); color: var(--text); font-size: 0.85rem; text-decoration: none; }
+:root .post-content .l-toc a:is(:hover, :focus-visible) { border-color: var(--accent); color: var(--text-strong); }
+:root .news-search__clear[hidden] { display: none; }
+:root .geo-panel .news-updated { margin: 2px 0 16px; }
+@media (max-width: 1099px) {
+  /* le sommaire reste sous l'en-tête pendant la lecture */
+  :root .l-rail { display: contents; }
+  :root .l-toc { position: sticky; top: calc(var(--head) - 1px); z-index: 20; margin-inline: calc(-1 * var(--gutter)); padding: 8px var(--gutter); background: color-mix(in srgb, var(--bg) 94%, transparent); border-bottom: 1px solid var(--border); }
+  :root .l-feed > .news-section[id] { scroll-margin-top: calc(var(--head) + 72px); }
+}
+@media (min-width: 700px) {
+  /* faits en colonnes : date et genre sur une ligne, titre dessous sur toute la largeur */
+  :root .post-content a.news-open { flex-wrap: wrap; row-gap: 3px; }
+  :root .post-content a.news-open .news-badge { flex: none; margin: 0; white-space: nowrap; }
+  :root .post-content ol.news-list > li { break-inside: avoid; }
+  :root .geo-cat__title { break-after: avoid; }
+  :root .post-content a.news-open .news-title { order: 1; flex: 1 1 100%; }
+  :root .post-content a.news-open .news-cta { display: none; }
+  :root .post-content a.news-open .news-title::after { content: "\a0›"; color: var(--k); }
+  :root .l-feed > .news-section ol.news-list { columns: 2 19rem; column-gap: var(--gap); }
+  :root .geo-panel > .news-section { columns: 2 19rem; column-gap: var(--gap); }
+  :root .geo-panel > .news-section > :is(h3, .news-updated, .tools-theme__desc, .geo-none) { column-span: all; }
+}
+@media (min-width: 1100px) {
+  :root .l-dash { display: grid; grid-template-columns: clamp(230px, 17vw, 330px) minmax(0, 1fr); gap: 0 var(--gap); align-items: start; }
+  :root .l-rail { position: sticky; top: calc(var(--head) + 18px); max-height: calc(100vh - var(--head) - 36px); padding-right: 6px; overflow-y: auto; scrollbar-width: thin; }
+  :root .l-feed > .news-section:first-child, :root .geo-panel > .news-section { margin-top: 0; }
+  :root .l-feed > .news-section:first-child > h3, :root .geo-panel h3 { margin-top: 0; }
+  :root .l-feed > .news-section ol.news-list { columns: 4 21rem; column-gap: var(--gap); }
+  :root .geo-panel > .news-section { columns: 4 21rem; }
+  :root .l-rail .news-updated { margin: 0 0 16px; }
+  /* filtres : une liste verticale, le compte aligné à droite */
+  :root.geo-js .geo-periods { width: auto; }
+  :root .geo-period { flex: 1; padding-inline: 6px; }
+  :root .geo-filter { flex-direction: column; gap: 2px; margin-bottom: 12px; }
+  :root .geo-filter__label { align-self: flex-start; }
+  :root .l-rail .geo-filter .news-chip { display: flex; justify-content: space-between; gap: 8px; min-height: 26px; padding-block: 1px; border-color: transparent; border-radius: 7px; background: none; text-align: left; }
+  :root .l-rail .geo-filter .news-chip:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--k, var(--accent)) 14%, transparent); }
+  :root .l-rail .geo-filter .news-chip[aria-pressed="true"] { border-color: color-mix(in srgb, var(--k, var(--accent)) 60%, transparent); background: color-mix(in srgb, var(--k, var(--accent)) 20%, transparent); }
+  :root .l-rail .news-search { margin-top: 0; }
+  :root .l-rail .news-search input[type="search"] { padding-right: 40px; }
+  :root .l-toc { flex-direction: column; gap: 2px; margin: 0; }
+  :root .post-content .l-toc a { border-color: transparent; background: none; }
+  :root .post-content .l-toc a:is(:hover, :focus-visible) { background: var(--accent-dim); border-color: transparent; }
+  :root .news-sources-list { columns: 3 17rem; column-gap: var(--gap); }
+  /* fiche : plus large, les faits et la suite respirent */
+  :root .fiche__panel { width: min(100%, max(760px, 48vw)); padding-inline: clamp(30px, 2.4vw, 52px); }
+  :root .fiche__head { margin-inline: calc(-1 * clamp(30px, 2.4vw, 52px)); padding-inline: clamp(30px, 2.4vw, 52px); }
+}
+
+/* ---------- Articles avec code : le texte à gauche, le code en regard ---------- */
+@media (min-width: 1200px) {
+  :root .post-content:has(> .highlight) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 0 var(--gap); align-items: start; }
+  :root .post-content:has(> .highlight) > * { grid-column: 1; }
+  :root .post-content:has(> .highlight) > :is(h1, h2, h3, blockquote, hr) { grid-column: 1 / -1; }
+  :root .post-content:has(> .highlight) > .highlight { grid-column: 2; min-width: 0; margin-top: 0; }
+}
+
+/* ---------- Téléphone ---------- */
+:root .tabbar { display: none; }
+@media (max-width: 699px) {
+  :root { --head: 58px; }
+  :root .header { padding-block: 9px; }
+  :root .tabbar {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 60;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    padding: 4px 6px calc(4px + env(safe-area-inset-bottom, 0px));
+    border-top: 1px solid var(--border-strong);
+    background: color-mix(in srgb, var(--bg) 90%, transparent);
+    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(12px);
+  }
+  :root .tabbar a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 48px; border-radius: 10px; color: var(--muted); font-size: 0.68rem; line-height: 1.2; text-decoration: none; }
+  :root .tabbar svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  :root .tabbar a[aria-current="page"] { background: var(--accent-dim); color: var(--accent); }
+  :root .tabbar a:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  :root .footer { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
+  /* clavier affiché ou fiche ouverte : la barre laisse la place */
+  :root:has(:is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="button"]), textarea):focus) .tabbar, :root.fiche-lock .tabbar { display: none; }
+  /* périodes : trois boutons de même largeur */
+  :root.geo-js .geo-periods { width: auto; }
+  :root .geo-period { flex: 1; min-height: 44px; padding-inline: 4px; }
+}
+@media (pointer: coarse) { :root .post-content .l-toc a { min-height: 40px; display: inline-flex; align-items: center; } :root .geo-period { min-height: 42px; } }
+@media print { :root .tabbar { display: none; } }

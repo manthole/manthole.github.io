@@ -1165,10 +1165,13 @@ def build_body(facts, archive, status, now, root, longer=None):
         "pt": "Os factos geopolíticos mais marcantes da semana, do mês e do ano, no mundo inteiro: uma vintena no máximo por período, escolhidos automaticamente pelo seu peso na atualidade internacional, com pelo menos um facto por grande região do mundo quando existe. Atualizado a cada 6 horas.",
         "de": "Die wichtigsten geopolitischen Ereignisse der Woche, des Monats und des Jahres weltweit: höchstens zwanzig pro Zeitraum, automatisch nach ihrem Gewicht in den internationalen Nachrichten ausgewählt, mit mindestens einem Ereignis pro Weltregion, wenn es eines gibt. Alle 6 Stunden aktualisiert.",
         "ru": "Главные геополитические события недели, месяца и года по всему миру: не больше двадцати за период, отобранных автоматически по их месту в международных новостях, и хотя бы по одному на каждый крупный регион мира, если такое событие есть. Обновление каждые 6 часов."})}</p>
+<div class="l-dash">
+<div class="l-rail">
 <p class="news-updated">{bn.L("Dernière mise à jour", "Last update")} : {e(updated)} ({bn.L("heure de Paris", "Paris time")})</p>
 {tabs}
 {render_filter(facts, [c for v in longer.values() for c in v]) if facts or longer else ""}
-
+</div>
+<div class="l-feed">
 <div class="geo-panel is-active" data-period="week" id="semaine">
 <section class="news-section">
   <h3>{L5(*PERIOD_TITLES["week"])}</h3>
@@ -1210,7 +1213,9 @@ def build_body(facts, archive, status, now, root, longer=None):
       "pt": "Seleção automática, sem opinião nem comentário: os meios cobrem umas regiões mais do que outras (a quota por região compensa em parte esse enviesamento) e o agrupamento pode enganar-se. Os títulos e as ligações são dos meios; verifica sempre nas fontes.",
       "de": "Automatische Auswahl, ohne Meinung oder Kommentar: Medien berichten über manche Regionen mehr als über andere (die Quote pro Region gleicht das teilweise aus), und die Gruppierung kann sich irren. Überschriften und Links stammen von den Medien; prüfe immer die Quellen.",
       "ru": "Автоматический отбор, без мнений и комментариев: СМИ освещают одни регионы больше других (квота по регионам частично это компенсирует), а группировка может ошибаться. Заголовки и ссылки принадлежат СМИ; всегда проверяй источники."})}</p>
-</section>"""
+</section>
+</div>
+</div>"""
 
 
 TITLE_TAG = ('<title data-fr="Géopolitique :: Manthole — Blog" data-es="Geopolítica :: Manthole — Blog" '

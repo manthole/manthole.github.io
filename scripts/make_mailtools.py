@@ -29,8 +29,8 @@ def ph(attr_id, fr, en, es, pt, de):
 def steps(items):
     lis = "".join(f'<li data-reveal><span class="x-step__node" aria-hidden="true">{i}</span><div class="x-step__body"><h4>{L(*h)}</h4><p>{L(*p)}</p></div></li>'
                   for i, (h, p) in enumerate(items, 1))
-    return (f'<section class="tool-flow k-orange"><h3 class="x-h">{L("Sous le capot", "Under the hood", "Bajo el capó", "Por dentro", "Unter der Haube")}</h3>'
-            f'<ol class="x-steps " data-reveal>{lis}</ol></section>')
+    return (f'<div class="tool-side"><section class="tool-flow k-orange"><h3 class="x-h">{L("Sous le capot", "Under the hood", "Bajo el capó", "Por dentro", "Unter der Haube")}</h3>'
+            f'<ol class="x-steps " data-reveal>{lis}</ol></section></div>')
 
 
 BACK = (f'<p class="tool-back k-orange"><a class="x-btn" href="{SITE}/tools/">← '
