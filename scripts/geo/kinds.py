@@ -21,12 +21,12 @@ _P = {
     "tension": r"warships?|warplanes?|military aircraft|airspace|deploy\w*|troops? build-?up|violations?|violated|suspected|downed|high(?:est)? alert|military (?:strike|action|drills?|exercises?)|"
                r"fears?|threat\w*|nuclear|border tensions?|incursions?|shot down|navy|naval",
     "diplomacy": r"talks|negotiat\w*|summits?|truce|ceasefires?|cease-fire|peace|treat(?:y|ies)|accords?|pacts?|alliances?|"
-                 r"diplomat\w*|ambassadors?|embass(?:y|ies)|envoys?|mediat\w*|foreign minister\w*|sanction\w*|embargo\w*",
+                 r"diplomat\w*|ambassadors?|embass(?:y|ies)|envoys?|mediat\w*|foreign minister\w*|troop-hosting|hosting (?:US|U\.S\.|American) troops|sanction\w*|embargo\w*",
     "election": r"elections?|electoral|votes?|voted|voting|voters?|ballots?|polls?|referendum\w*|run-?off|candidates?",
     "protest": r"protest\w*|demonstrat\w*|rall(?:y|ies)|unrest|riots?|sit-in|marche[sd]|blockades?|strikers?",
     "economy": r"tariffs?|trade|industr\w*|factor(?:y|ies)|manufactur\w*|oil|gas|energy|pipelines?|minerals?|rare earths?|mining|"
-               r"steel|shipbuild\w*|carmakers?|automakers?|supply chains?|econom\w*|exports?|imports?|export controls?|spending|"
-               r"budget|currency|investment\w*|(?:arms|weapons) (?:sales?|deals?)",
+               r"steel|shipbuild\w*|carmakers?|automakers?|supply chains?|econom\w*|exports?|imports?|export controls?|tourism|"
+               r"currency|investment\w*|(?:arms|weapons) (?:sales?|deals?)",
     "justice": r"courts?|judges?|trial|tribunal|sentenc\w*|convict\w*|indict\w*|arrest\w*|jail\w*|prison\w*|detain\w*|extradit\w*|"
                r"war crimes?|human rights|press freedom|bans?|banned",
     "migration": r"refugees?|migrants?|migration|asylum|deport\w*|displace\w*|humanitarian|famine|aid|flee\w*|fled",

@@ -125,7 +125,7 @@ EXCLUDE_URL = re.compile(
     re.I)
 EXCLUDE_TITLE = re.compile(
     r"^(?:photos?|in pictures|pictures|video|watch|listen|podcast|quiz|opinion|editorial|letters?|crossword)\b|"
-    r"\b(?:briefing|newsletter|week in pictures|the week in|recap|horoscope|live score)\b", re.I)
+    r"\b(?:briefing|newsletter|week in pictures|the week in|recap|horoscope|live score|top \d+|best of|year in review|interviews|q&a|explainer)\b", re.I)
 SPORT = re.compile(
     r"\b(?:football|soccer|premier league|champions league|la liga|serie a|bundesliga|nba|nfl|mlb|nhl|"
     r"cricket|test match|t20|ipl|tennis|wimbledon|grand slam|golf|rugby|formula one|formula 1|grand prix|"

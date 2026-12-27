@@ -86,6 +86,7 @@ class Classify(unittest.TestCase):
                  ("Crowd crushes at Christmas charity events kill dozens in Nigeria", "https://example.org/a"),
                  ("Trump has not lost his power to shape US politics", "https://example.org/opinions/a"),
                  ("Photos: Chaos lingers at Beirut airport", "https://example.org/a"),
+                 ("From Xi-Trump-Putin trilateral to AI in maths: top 10 SCMP expert interviews in 2026", "https://example.org/a"),
                  ("Bollywood star's new film tops box office in India", "https://example.org/a")]
         for t, url in cases:
             self.assertIsNone(bg.classify(t, "", url), t)
@@ -270,6 +271,8 @@ class Fiches(unittest.TestCase):
                             ("Serbia votes in presidential election", "election"),
                             ("US and China extend trade truce despite tariffs", "economy"),
                             ("US warship spotted off Cuba as fears of military strike mount", "tension"),
+                            ("Japan agrees in principle to raise US troop-hosting payments by 57%", "diplomacy"),
+                            ("North Korea's Kim opens ski resort in tourism drive", "economy"),
                             ("Thousands flee Sudan's Gallabat as army, RSF battle near Ethiopia border", "conflict"),
                             ("Russian hackers attack Ukrainian army network", "cyber"),
                             ("US-China AI rivalry spreads to training data", "ai"),
