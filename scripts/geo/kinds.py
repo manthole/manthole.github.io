@@ -10,7 +10,7 @@ from collections import Counter
 _P = {
     "conflict": r"kill\w*|air ?strikes?|strikes? (?:on|in|kill\w*|hit\w*)|struck|bomb\w*|shell(?:ing|ed)|attack\w*|missiles?|"
                 r"offensive|clash(?:es|ed)? near|battles?|fighting|combat|war|rebels?|militants?|jihadi\w*|invasion|siege|front ?line",
-    "tension": r"warships?|warplanes?|military aircraft|airspace|deploy\w*|troop\w*|high(?:est)? alert|military (?:strike|action|drills?|exercises?)|"
+    "tension": r"warships?|warplanes?|military aircraft|airspace|deploy\w*|troops? build-?up|violations?|violated|suspected|downed|high(?:est)? alert|military (?:strike|action|drills?|exercises?)|"
                r"fears?|threat\w*|nuclear|border tensions?|incursions?|shot down|navy|naval",
     "diplomacy": r"talks|negotiat\w*|summits?|truce|ceasefires?|cease-fire|peace|treat(?:y|ies)|accords?|pacts?|alliances?|"
                  r"diplomat\w*|ambassadors?|embass(?:y|ies)|envoys?|mediat\w*|foreign minister\w*",
@@ -243,11 +243,13 @@ def _value(s):
     return _WORDS[s] if s in _WORDS else int(s.replace(",", ""))
 
 
-def figures(members, names):
-    """{"dead": {56: [médias]}, "hurt": …} : chiffres lus dans les titres et extraits, avec leurs médias."""
+def figures(members, names, kind="conflict"):
+    """{"dead": {56: [médias]}, "hurt": …} : chiffres lus dans les titres et extraits, avec leurs médias.
+    Hors conflit, tension et contestation, seuls les titres comptent : un bilan cité dans un extrait
+    parle souvent d'autre chose (contexte)."""
     out = {"dead": {}, "hurt": {}}
     for m in members:
-        for text in (m["title"], m.get("x", "")):
+        for text in (m["title"], m.get("x", "") if kind in ("conflict", "tension", "protest") else ""):
             for key, patterns in (("dead", _DEAD), ("hurt", _HURT)):
                 for rx in patterns:
                     for hit in rx.finditer(text):

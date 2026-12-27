@@ -257,6 +257,8 @@ SENTENCE_END = re.compile(r"(?<=[a-z0-9)]{3})[.!?][\"”’']?(?=\s+[A-Z“\"‘
 def extract(summary, title):
     """Très court extrait du résumé du flux : la première phrase, coupée à EXTRACT_MAX caractères."""
     t = DATELINE.sub("", summary or "").strip()
+    if t[:1] in "\"“‘'":  # une citation sans son auteur ne dit pas ce qui s'est passé
+        return ""
     end = SENTENCE_END.search(t, 40)
     if end and end.end() <= EXTRACT_MAX:
         t = t[:end.end()]
@@ -727,12 +729,20 @@ def render_fiche(c, root):
         facts.append(row(("Organisations citées", "Organisations mentioned", "Organizaciones citadas",
                           "Organizações citadas", "Genannte Organisationen", "Организации"),
                          " · ".join(L5(*ORG_NAMES[o]) for o in c["orgs"])))
-    fig = kd.figures(c["members"], SOURCE_NAMES)
+    fig = kd.figures(c["members"], SOURCE_NAMES, kind)
     for key, lab in (("dead", DEAD), ("hurt", HURT)):
         if fig[key]:
             facts.append(row(tuple(f"{a} ({b})" for a, b in zip(lab, (
                 "chiffres cités", "figures quoted", "cifras citadas", "números citados", "genannte Zahlen", "по данным СМИ"))),
                 figure_lines(fig[key])))
+    if len(fig["dead"]) > 1 or len(fig["hurt"]) > 1:
+        facts[-1] = facts[-1].replace("</dd>", '<span class="fiche__quote">' + L5(
+            "Ces chiffres peuvent viser des groupes, des lieux ou des moments différents.",
+            "These figures may refer to different groups, places or times.",
+            "Estas cifras pueden referirse a grupos, lugares o momentos distintos.",
+            "Estes números podem referir-se a grupos, locais ou momentos diferentes.",
+            "Diese Zahlen können sich auf verschiedene Gruppen, Orte oder Zeitpunkte beziehen.",
+            "Эти цифры могут относиться к разным группам, местам или моментам.") + "</span></dd>")
     facts.append(row(("Médias", "Outlets", "Medios", "Meios", "Medien", "СМИ"),
                      f'<span class="news-count">{n}</span> {e(", ".join(names))}'))
 
@@ -775,10 +785,10 @@ def render_fiche(c, root):
               "ru": f"Об этом пишут СМИ: {n} ({src})."}[x]
         for key, lab in (("dead", DEAD), ("hurt", HURT)):
             if fig[key]:
-                vals = sorted(sorted(fig[key], key=lambda v: (-len(fig[key][v]), -v))[:3])
-                t += f" {lab[i]}{' ' if x == 'fr' else ''}: " + (str(vals[0]) if len(vals) == 1 else f"{vals[0]}–{vals[-1]}") + {
-                    "fr": " selon les articles.", "en": " depending on the article.", "es": " según los artículos.",
-                    "pt": " segundo os artigos.", "de": " je nach Artikel.", "ru": " по данным статей."}[x]
+                best = min(fig[key], key=lambda v: (-len(fig[key][v]), -v))
+                t += f" {lab[i]}{' ' if x == 'fr' else ''}: {best}" + {
+                    "fr": " (chiffre le plus cité).", "en": " (most quoted figure).", "es": " (cifra más citada).",
+                    "pt": " (número mais citado).", "de": " (meistgenannte Zahl).", "ru": " (самая частая цифра)."}[x]
         texts[x] = t + " " + e(kd.DEFINITION[kind][i])
     body += block(("Clés de lecture", "How to read it", "Claves de lectura", "Chaves de leitura", "Zur Einordnung", "Как это читать"),
                   '<ul class="fiche__protect">' + "".join(f"<li>{L5(*w)}</li>" for w in kd.WATCH[kind]) + "</ul>")
@@ -1003,7 +1013,7 @@ def main(argv=None):
     for c in chosen:
         print(f"  {span_days(c):<14} {c['region']:<5} {','.join(c['countries']) or '-':<12} "
               f"{len(c['sources'])} médias  {c['lead']['title'][:100]}")
-        fig = kd.figures(c["members"], SOURCE_NAMES)
+        fig = kd.figures(c["members"], SOURCE_NAMES, kd.kind_of(c["members"]))
         print(f"{'':>24}= {kd.kind_of(c['members'])}, morts {sorted(fig['dead'])}, blessés {sorted(fig['hurt'])}, "
               f"extraits : {' | '.join(m['x'][:70] for m in pick_extracts(c)) or 'aucun'}")
         for m in c["members"][:8]:

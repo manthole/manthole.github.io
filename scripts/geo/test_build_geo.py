@@ -269,6 +269,14 @@ class Fiches(unittest.TestCase):
         for t in ["Man killed 3 days ago", "Strike kills 12-year-old child", "Leader killed 2024 rival", "Deal worth 57% more"]:
             self.assertEqual(fig(t), ([], []), t)
 
+    def test_unrelated_toll_in_an_extract_is_ignored(self):
+        m = [{"title": "Pakistan bans Al Jazeera", "x": "Coverage of a raid that killed 8 people", "source": "bbc"}]
+        self.assertEqual(bg.kd.figures(m, bg.SOURCE_NAMES, "justice")["dead"], {})
+        self.assertEqual(list(bg.kd.figures(m, bg.SOURCE_NAMES, "conflict")["dead"]), [8])
+
+    def test_extract_never_starts_inside_a_quote(self):
+        self.assertEqual(bg.extract("“The risk of unintended escalation is real. We must act now,” he said.", "Finland"), "")
+
     def test_extract_is_short(self):
         x = bg.extract("SEOUL, Dec. 27 (Yonhap) -- " + "The president met ministers from several countries " * 10, "Lee chairs meeting")
         self.assertTrue(x.startswith("The president"))
