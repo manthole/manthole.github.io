@@ -330,6 +330,11 @@ def make_fact(title, events, bg, prefix, title_is_article=True, curated=None):
     if title_orgs and not geo.countries(title):  # élection à l'ONU : les pays cités sont ceux des candidats
         involved, core, region = [], [], geo.ORG_REGION[title_orgs[0]]
     kind = kd.kind_of([{"title": title, "x": ""}] * max(1, len(events) // 4) + [{"title": x["text"]} for x in events])
+    # le nom de l'article tranche : une élection reste une élection, même marquée par des violences
+    if re.search(r"\b(?:political violence|unrest|protests?|riots?)\b", title, re.I):
+        kind = "protest"
+    elif re.search(r"\b(?:elections?|referendum)\b", title, re.I):
+        kind = "election"
     names = Counter(n for ev in events for n in {s[0] for s in ev.get("sources", [])})
     days = {ev["day"] for ev in events}
     return {"id": prefix + hashlib.sha1(title.encode()).hexdigest()[:14], "article": title if title_is_article else None,
@@ -407,8 +412,9 @@ def localise(facts):
 def finish(f, since):
     """Forme enregistrable (JSON) et affichable d'un fait."""
     f["events"] = key_events(f.pop("all"), since)
-    f["outlets"] = f["outlets"][:12] + ([f"+{len(f['outlets']) - 12}"] if len(f["outlets"]) > 12 else [])
-    f.pop("curated", None)
+    f["n_outlets"], f["outlets"] = len(f["outlets"]), f["outlets"][:12]
+    for k in ("curated", "article", "langs", "geo_title"):
+        f.pop(k, None)
     return f
 
 
@@ -428,7 +434,7 @@ def build(now, bg, log=print):
     cands.sort(key=lambda f: -f["score"])
     month = combine(enrich(cands[:200]), bg, "f-m-")
     log(f"mois : {len(cands)} sujets")
-    month = bg.select(month)
+    month = bg.select(month, relax=True)
 
     # ---- année : sujets suivis dans la durée + événements retenus dans la page de l'année
     since_y = days[-1]
@@ -453,12 +459,10 @@ def build(now, bg, log=print):
         cands.append(make_fact(article or x["text"], [x], bg, "f-y-", bool(article), curated=x["text"]))
     year = combine(enrich(cands[:350] + [c for c in cands[350:] if c["curated"]]), bg, "f-y-")
     for f in year:
-        f["score"] = 3 * math.log2(1 + f["days"]) + 1.5 * math.log2(1 + f.get("langs", 0)) + (9 if f["curated"] else 0)
+        f["score"] = 2 * math.log2(1 + f["days"]) + 3 * math.log2(1 + f.get("langs", 0)) + (9 if f["curated"] else 0)
         f["solid"] = True
     log(f"année : {len(year)} sujets")
-    for f in sorted(year, key=lambda f: -f["score"])[:45]:
-        log(f"  {f['score']:.1f} {f['cat']:<9} {f['region']:<5} {','.join(f['countries'])} {f['days']}j {'*' if f['curated'] else ' '} {f['title']['en'][:90]}")
-    year = bg.select(year)
+    year = bg.select(year, relax=True)
     localise(month + year)
     return {"month": [finish(f, since) for f in month], "year": [finish(f, since_y) for f in year]}
 

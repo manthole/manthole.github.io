@@ -3,4 +3,5 @@
 data/news-archive.json
 # produit par scripts/geo/build_geo.py
 data/geo-archive.json
+data/geo-periods.json
 __pycache__/

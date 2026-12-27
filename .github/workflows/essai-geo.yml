@@ -12,4 +12,4 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: python3 -I scripts/geo/essai.py
+      - run: python3 -m unittest scripts/geo/test_build_geo.py 2>&1 | tail -3 && python3 scripts/geo/build_geo.py && ls -la geopolitics data

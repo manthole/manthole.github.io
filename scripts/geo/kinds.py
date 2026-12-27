@@ -19,7 +19,7 @@ _P = {
     "conflict": r"kill\w*|air ?strikes?|strikes? (?:on|in|kill\w*|hit\w*)|struck|bomb\w*|shell(?:ing|ed)|attack\w*|missiles?|"
                 r"offensive|clash(?:es|ed)? (?:near|in|between)|arm(?:y|ies)|soldiers?|troops|battles?|fighting|combat|war|rebels?|militants?|jihadi\w*|invasion|siege|front ?line",
     "tension": r"warships?|warplanes?|military aircraft|airspace|deploy\w*|troops? build-?up|violations?|violated|suspected|downed|high(?:est)? alert|military (?:strike|action|drills?|exercises?)|"
-               r"fears?|threat\w*|nuclear|border tensions?|incursions?|shot down|navy|naval",
+               r"fears?|threat\w*|nuclear|border tensions?|incursions?|shot down|navy|naval|military intelligence|sabotage\w*|spy|spies|espionage",
     "diplomacy": r"talks|negotiat\w*|summits?|truce|ceasefires?|cease-fire|peace|treat(?:y|ies)|accords?|pacts?|alliances?|"
                  r"diplomat\w*|ambassadors?|embass(?:y|ies)|envoys?|mediat\w*|foreign minister\w*|troop-hosting|hosting (?:US|U\.S\.|American) troops|sanction\w*|embargo\w*",
     "election": r"elections?|electoral|votes?|voted|voting|voters?|ballots?|polls?|referendum\w*|run-?off|candidates?",
