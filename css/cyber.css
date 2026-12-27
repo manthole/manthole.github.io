@@ -865,6 +865,24 @@
 :root .geo-row--la:is(.news-row, .news-chip, .fiche) { --k: var(--c-teal); }
 :root .geo-row--oc:is(.news-row, .news-chip, .fiche) { --k: var(--c-gold); }
 :root .geo-row--world:is(.news-row, .news-chip, .fiche) { --k: var(--c-grey); }
+/* Catégories (Cybersécurité, IA, Guerre…) : couleur du titre de groupe et de son bouton */
+:root .geo-cat--cyber { --k: var(--c-teal); }
+:root .geo-cat--ai { --k: var(--c-violet); }
+:root .geo-cat--war { --k: var(--c-red); }
+:root .geo-cat--diplomacy { --k: var(--c-sky); }
+:root .geo-cat--industry { --k: var(--c-gold); }
+:root .geo-cat--tech { --k: var(--c-green); }
+:root .geo-cat--politics { --k: var(--c-grey); }
+:root .geo-cat { margin: 0 0 26px; scroll-margin-top: 80px; }
+:root .geo-cat[hidden] { display: none; }
+:root .post-content .geo-cat__title {
+  display: flex; align-items: center; gap: 12px; margin: 0 0 6px;
+  font-family: var(--mono); font-size: 0.95rem; letter-spacing: 0.04em; text-transform: uppercase; color: var(--k);
+}
+:root .geo-cat__title::before { content: none; }
+:root .geo-cat__title::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, var(--k), transparent); opacity: 0.6; }
+:root .geo-filter__label { align-self: center; min-width: 82px; font-family: var(--mono); font-size: 0.75rem; color: var(--muted); }
+:root .geo-filter .news-chip:disabled { opacity: 0.4; cursor: default; }
 :root .geo-row__head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
 :root .geo-row__head .news-date, :root .geo-row__head .news-kind { margin-right: 0; }
 :root .geo-countries { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; font-size: 0.8rem; color: var(--muted); }
@@ -873,7 +891,8 @@
 :root .post-content .geo-title { border: 0; background: none; box-shadow: none; font-weight: 600; color: var(--text-strong); text-decoration: none; }
 :root .geo-row .news-open { margin-top: 5px; }
 :root .geo-quote { quotes: "“" "”"; }
-:root .geo-filter { display: none; flex-wrap: wrap; gap: 6px; margin: -8px 0 24px; }
+:root .geo-filter { display: none; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+:root .geo-filter + .news-section { margin-top: 24px; }
 :root.geo-js .geo-filter { display: flex; }
 :root .geo-chip__n { margin-left: 3px; opacity: 0.7; }
 :root .post-content ol.geo-list > li[hidden] { display: none; }
@@ -881,7 +900,7 @@
   /* téléphone : les filtres défilent sur une ligne, comme sur la page Actus */
   :root .geo-filter { flex-wrap: nowrap; overflow-x: auto; margin-right: -16px; padding: 0 16px 4px 0; scrollbar-width: none; }
   :root .geo-filter::-webkit-scrollbar { display: none; }
-  :root .geo-filter .news-chip { flex: none; }
+  :root .geo-filter :is(.news-chip, .geo-filter__label) { flex: none; min-width: 0; }
 }
 
 /* ---------- Page Actus : lignes cliquables et fiches détaillées ---------- */

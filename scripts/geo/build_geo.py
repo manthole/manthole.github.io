@@ -50,6 +50,9 @@ MAX_FACTS = 20
 MAX_PER_REGION = {"world": 3}   # 6 par défaut
 DEFAULT_PER_REGION = 6
 MAX_PER_COUNTRY = 2
+MIN_PER_CATEGORY = 2             # faits visés pour chaque catégorie demandée, quand il y en a
+MAX_PER_CATEGORY = {"war": 6}    # 4 par défaut
+DEFAULT_PER_CATEGORY = 4
 EXTRACT_MAX = 180    # longueur maximale d'un extrait du résumé fourni dans le flux
 LINK_DAYS = 3        # écart maximal entre un article et le reste de son fait
 SIM_JOIN = 0.30      # similarité minimale pour rattacher un article à un fait
@@ -60,13 +63,14 @@ SIM_TOPIC = 0.20     # … ou deux faits qui concernent exactement les mêmes pa
 # les mots des titres). « cc » : pays du média, affiché dans la liste des sources.
 SOURCES = [
     {"id": "bbc", "name": "BBC News", "cc": "GB", "home": "https://www.bbc.com/news/world",
-     "feeds": ["https://feeds.bbci.co.uk/news/world/rss.xml"]},
+     "feeds": ["https://feeds.bbci.co.uk/news/world/rss.xml", "https://feeds.bbci.co.uk/news/technology/rss.xml",
+               "https://feeds.bbci.co.uk/news/business/rss.xml"]},
     {"id": "guardian", "name": "The Guardian", "cc": "GB", "home": "https://www.theguardian.com/world",
      "feeds": ["https://www.theguardian.com/world/rss"]},
     {"id": "aljazeera", "name": "Al Jazeera", "cc": "QA", "home": "https://www.aljazeera.com",
      "feeds": ["https://www.aljazeera.com/xml/rss/all.xml"]},
     {"id": "dw", "name": "DW", "cc": "DE", "home": "https://www.dw.com/en/world/s-1429",
-     "feeds": ["https://rss.dw.com/xml/rss-en-world"]},
+     "feeds": ["https://rss.dw.com/xml/rss-en-world", "https://rss.dw.com/xml/rss-en-bus"]},
     {"id": "france24", "name": "France 24", "cc": "FR", "home": "https://www.france24.com/en/",
      "feeds": ["https://www.france24.com/en/rss"]},
     {"id": "lemonde", "name": "Le Monde (English)", "cc": "FR", "home": "https://www.lemonde.fr/en/international/",
@@ -85,7 +89,8 @@ SOURCES = [
      "feeds": ["https://www.thehindu.com/news/international/feeder/default.rss"]},
     {"id": "cna", "name": "CNA", "cc": "SG", "home": "https://www.channelnewsasia.com",
      "feeds": ["https://www.channelnewsasia.com/api/v1/rss-outbound-feed?_format=xml&category=6511",
-               "https://www.channelnewsasia.com/api/v1/rss-outbound-feed?_format=xml&category=6311"]},
+               "https://www.channelnewsasia.com/api/v1/rss-outbound-feed?_format=xml&category=6311",
+               "https://www.channelnewsasia.com/api/v1/rss-outbound-feed?_format=xml&category=6936"]},
     {"id": "yonhap", "name": "Yonhap", "cc": "KR", "home": "https://en.yna.co.kr", "domestic": True,
      "feeds": ["https://en.yna.co.kr/RSS/news.xml"]},
     {"id": "japantimes", "name": "The Japan Times", "cc": "JP", "home": "https://www.japantimes.co.jp", "domestic": True,
@@ -94,6 +99,15 @@ SOURCES = [
      "feeds": ["https://www.rnz.co.nz/rss/world.xml", "https://www.rnz.co.nz/rss/pacific.xml"]},
     {"id": "un", "name": "UN News", "cc": None, "home": "https://news.un.org/en/",
      "feeds": ["https://news.un.org/feed/subscribe/en/news/all/rss.xml"]},
+    # médias spécialisés : les rubriques « monde » parlent peu de cybersécurité, d'IA et de technologies
+    {"id": "scmp", "name": "South China Morning Post", "cc": "HK", "home": "https://www.scmp.com/tech",
+     "feeds": ["https://www.scmp.com/rss/36/feed"]},
+    {"id": "therecord", "name": "The Record", "cc": "US", "home": "https://therecord.media",
+     "feeds": ["https://therecord.media/feed"]},
+    {"id": "cyberscoop", "name": "CyberScoop", "cc": "US", "home": "https://cyberscoop.com",
+     "feeds": ["https://cyberscoop.com/feed/"]},
+    {"id": "restofworld", "name": "Rest of World", "cc": None, "home": "https://restofworld.org",
+     "feeds": ["https://restofworld.org/feed/latest"]},
 ]
 SOURCE_NAMES = {s["id"]: s["name"] for s in SOURCES}
 # médias nationaux (« domestic ») : un titre comme « Lee chairs meeting… » parle de leur pays
@@ -159,6 +173,8 @@ GEO = re.compile(r"\b(?:" + "|".join([
     r"terroris\w*", r"otages?", r"prisonniers?", r"manifest\w*", r"ambassad\w*", r"nucléaire", r"frontières?",
     r"réfugiés?", r"humanitaire", r"génocide", r"indépendance", r"souveraineté", r"conflits?", r"combats?",
     r"affrontements?",
+    # rivalités technologiques et industrielles
+    r"rivalry", r"national security", r"state-(?:backed|sponsored|linked)", r"regulators?", r"regulations?", r"export (?:curbs?|bans?)",
 ]) + r")\b", re.I)
 LIVE = re.compile(r"\blive\b|/live/|en direct", re.I)
 SOFT_LEAD = re.compile(r"^(?:why|how|what|who|is|are|can|could|will|should)\b|\?|what we know|explained|explainer", re.I)
@@ -462,6 +478,9 @@ def cluster(items):
         for a in range(len(ks)):
             for b in range(a + 1, len(ks)):
                 p, q = ks[a], ks[b]
+                # même pays, mais un thème différent (une puce et une frappe) : deux faits
+                if facts[p]["cat"] != facts[q]["cat"] and {facts[p]["cat"], facts[q]["cat"]} & kd.THEMES:
+                    continue
                 if find(p) != find(q) and _cos(sums[p], norms[p], sums[q], norms[q]) >= SIM_TOPIC:
                     parent[find(p)] = find(q)
     final = {}
@@ -529,7 +548,10 @@ def describe(members, vecs):
         return (s, -PRIORITY.get(m["source"], 99))
 
     lead = max(zip(members, vecs), key=lead_score)[0]
+    kind = kd.kind_of(members)
     return {
+        "kind": kind,
+        "cat": kd.CATEGORY[kind],
         "lead": lead,
         "members": sorted(members, key=lambda x: x["date"]),
         "sources": sources,
@@ -549,29 +571,42 @@ def rank_key(c):
 
 def select(facts, limit=MAX_FACTS):
     """Au plus `limit` faits : d'abord le plus repris de chaque région (pour couvrir tous les
-    continents), puis les plus repris, sans dépasser 6 faits par région ni 3 par pays."""
+    continents), puis de quoi remplir chaque catégorie, puis les plus repris, sans dépasser les
+    plafonds par région, par pays et par catégorie."""
     ranked = sorted(facts, key=rank_key, reverse=True)
-    chosen, per_region, per_country = [], Counter(), Counter()
+    chosen, per_region, per_country, per_cat = [], Counter(), Counter(), Counter()
 
     def fits(c):
         cap = MAX_PER_REGION.get(c["region"], DEFAULT_PER_REGION)
-        return per_region[c["region"]] < cap and (c["primary"] is None or per_country[c["primary"]] < MAX_PER_COUNTRY)
+        return (per_region[c["region"]] < cap and (c["primary"] is None or per_country[c["primary"]] < MAX_PER_COUNTRY)
+                and per_cat[c["cat"]] < MAX_PER_CATEGORY.get(c["cat"], DEFAULT_PER_CATEGORY))
 
     def take(c):
         chosen.append(c)
         per_region[c["region"]] += 1
+        per_cat[c["cat"]] += 1
         if c["primary"]:
             per_country[c["primary"]] += 1
 
+    def solid(c):
+        # un seul média suffit pour représenter une région ou une catégorie, si le titre parle
+        # bien de géopolitique ou si le fait oppose ou relie plusieurs pays
+        return len(c["sources"]) >= 2 or c["geo_title"]
+
     for region in geo.REGIONS:
         for c in ranked:
-            # un fait repris par un seul média suffit pour représenter une région, si son titre
-            # parle bien de géopolitique
-            if c["region"] == region and (len(c["sources"]) >= 2 or c["geo_title"]):
+            if len(chosen) < limit and c["region"] == region and solid(c):
                 take(c)
                 break
-        if len(chosen) >= limit:
-            break
+    for cat in kd.CATEGORIES[:-1]:
+        # les plafonds par région et par pays cèdent si rien d'autre ne remplit la catégorie
+        for strict in (True, False):
+            for c in ranked:
+                if per_cat[cat] >= MIN_PER_CATEGORY or len(chosen) >= limit:
+                    break
+                if (c["cat"] == cat and c not in chosen and (solid(c) or len(c["countries"]) >= 2)
+                        and (fits(c) or not strict)):
+                    take(c)
     for c in ranked:
         if len(chosen) >= limit:
             break
@@ -709,7 +744,7 @@ def figure_lines(fig):
 
 
 def render_fiche(c, root):
-    fid, region, kind = fiche_id(c), c["region"], kd.kind_of(c["members"])
+    fid, region, kind = fiche_id(c), c["region"], c["kind"]
     label = L5(*kd.LABEL[kind])
     names = [SOURCE_NAMES[m["source"]] for m in c["sources"]]
     n = len(names)
@@ -717,7 +752,9 @@ def render_fiche(c, root):
     def row(lab, value):
         return f"<dt>{L5(*lab)}</dt><dd>{value}</dd>"
 
-    facts = [row(("Type", "Type", "Tipo", "Tipo", "Art", "Тип"), label),
+    cat = L5(*kd.CATEGORY_LABEL[c["cat"]])
+    facts = [row(("Catégorie", "Category", "Categoría", "Categoria", "Kategorie", "Категория"),
+                 cat if kd.CATEGORY_LABEL[c["cat"]] == kd.LABEL[kind] else f"{cat} · {label}"),
              row(("Période", "Period", "Período", "Período", "Zeitraum", "Период"), e(span_days(c)))]
     if c["countries"]:
         facts.append(row(("Pays concernés", "Countries involved", "Países implicados", "Países envolvidos",
@@ -821,19 +858,45 @@ def render_fiches(facts, root):
     return '<div class="news-fiches">' + "\n".join(render_fiche(c, root) for c in facts) + "</div>"
 
 
+ALL = ("Tout", "All", "Todo", "Tudo", "Alle", "Все")
+
+
 def render_filter(facts):
-    counts = Counter(c["region"] for c in facts)
-    label = L5("Tout", "All", "Todo", "Tudo", "Alle", "Все")
-    out = [f'<button type="button" class="news-chip" data-geo-region="all" aria-pressed="true">{label} '
-           f'<span class="geo-chip__n">{len(facts)}</span></button>']
-    for r in geo.REGIONS + (geo.WORLD,):
-        if counts[r]:
-            out.append(f'<button type="button" class="news-chip geo-row--{r}" data-geo-region="{r}" aria-pressed="false">'
-                       f'{L5(*REGION_NAMES[r])} <span class="geo-chip__n">{counts[r]}</span></button>')
-    label = L5("Filtrer par région", "Filter by region", "Filtrar por región", "Filtrar por região",
-               "Nach Region filtern", "Фильтр по региону")
-    return (f'<div class="geo-filter" role="group" aria-labelledby="geo-filter-label">'
-            f'<span class="sr-only" id="geo-filter-label">{label}</span>{"".join(out)}</div>')
+    """Deux rangées de boutons, catégories puis régions ; js/geo.js combine les deux choix."""
+    def chips(group, title, keys, names, field, cls):
+        counts = Counter(c[field] for c in facts)
+        out = [f'<button type="button" class="news-chip" data-geo-{group}="all" aria-pressed="true">{L5(*ALL)} '
+               f'<span class="geo-chip__n">{len(facts)}</span></button>']
+        for k in keys:
+            if counts[k] or (group == "cat" and k != "politics"):
+                out.append(f'<button type="button" class="news-chip {cls}{k}" data-geo-{group}="{k}" aria-pressed="false">'
+                           f'{L5(*names[k])} <span class="geo-chip__n">{counts[k]}</span></button>')
+        return (f'<div class="geo-filter" role="group" aria-labelledby="geo-{group}-label">'
+                f'<span class="geo-filter__label" id="geo-{group}-label">{L5(*title)}</span>{"".join(out)}</div>')
+
+    return (chips("cat", ("Catégorie", "Category", "Categoría", "Categoria", "Kategorie", "Категория"),
+                  kd.CATEGORIES, kd.CATEGORY_LABEL, "cat", "geo-cat--")
+            + chips("region", ("Région", "Region", "Región", "Região", "Region", "Регион"),
+                    geo.REGIONS + (geo.WORLD,), REGION_NAMES, "region", "geo-row--"))
+
+
+def render_categories(facts, root):
+    """Les faits rangés par catégorie ; dans chacune, du plus repris au moins repris."""
+    out = []
+    for cat in kd.CATEGORIES:
+        rows = [c for c in facts if c["cat"] == cat]
+        if not rows and cat == "politics":
+            continue
+        inner = (f'<ol class="news-list geo-list">{"".join(render_fact(c, root) for c in rows)}</ol>' if rows else
+                 '<p class="news-empty">' + L5(
+                     "Aucun fait marquant dans cette catégorie cette semaine.", "No major event in this category this week.",
+                     "Ningún hecho destacado en esta categoría esta semana.", "Nenhum facto marcante nesta categoria esta semana.",
+                     "Diese Woche kein wichtiges Ereignis in dieser Kategorie.", "На этой неделе в этой категории нет важных событий.") + "</p>")
+        out.append(f'<section class="geo-cat geo-cat--{cat}" data-cat="{cat}" id="{cat}">'
+                   f'<h4 class="geo-cat__title">{L5(*kd.CATEGORY_LABEL[cat])}</h4>{inner}</section>')
+    none = L5("Aucun fait pour ces deux filtres.", "No event matches both filters.", "Ningún hecho para estos dos filtros.",
+              "Nenhum facto para estes dois filtros.", "Kein Ereignis für diese beiden Filter.", "Нет событий для этих двух фильтров.")
+    return "".join(out) + f'<p class="news-empty" id="geo-none" role="status" hidden>{none}</p>'
 
 
 def build_body(facts, archive, status, now, root):
@@ -853,8 +916,7 @@ def build_body(facts, archive, status, now, root):
             "pt": f"Histórico desde {d0}: a semana completa-se a cada atualização.",
             "de": f"Verlauf seit dem {d0}: Die Woche füllt sich mit jeder Aktualisierung.",
             "ru": f"История с {d0}: неделя заполняется с каждым обновлением."}) + "</p>"
-    rows = "".join(render_fact(c, root) for c in facts)
-    listing = (f'<ol class="news-list geo-list">{rows}</ol>' if facts else '<p class="news-empty">' + L5(
+    listing = (render_categories(facts, root) if facts else '<p class="news-empty">' + L5(
         "Pas encore assez d'articles pour cette semaine.", "Not enough articles for this week yet.",
         "Todavía no hay suficientes artículos para esta semana.", "Ainda não há artigos suficientes para esta semana.",
         "Noch nicht genug Artikel für diese Woche.", "Пока недостаточно статей за эту неделю.") + "</p>")
@@ -882,12 +944,12 @@ def build_body(facts, archive, status, now, root):
 <section class="news-section">
   <h3>{L5("Les faits de la semaine", "This week's events", "Los hechos de la semana", "Os factos da semana", "Die Ereignisse der Woche", "События недели")}</h3>
   <p class="tools-theme__desc">{LD({
-      "fr": "Classés par nombre de médias qui en parlent. Les titres sont ceux des articles, dans leur langue de publication (l'anglais) ; clique dessus pour ouvrir la fiche du fait, ou sur un média pour lire son article.",
-      "en": "Ranked by how many outlets cover them. Headlines are the articles' own, in their language of publication (English); click it to open the event's sheet, or an outlet to read its article.",
-      "es": "Ordenados por número de medios que los cubren. Los titulares son los de los artículos, en su idioma de publicación (inglés); haz clic en él para abrir la ficha, o en un medio para leer su artículo.",
-      "pt": "Ordenados pelo número de meios que os cobrem. Os títulos são os dos artigos, na língua de publicação (inglês); clica nele para abrir a ficha, ou num meio para ler o artigo.",
-      "de": "Sortiert danach, wie viele Medien berichten. Die Überschriften stammen aus den Artikeln, in ihrer Erscheinungssprache (Englisch); klicke darauf für den Steckbrief oder auf ein Medium für dessen Artikel.",
-      "ru": "Отсортированы по числу СМИ, которые о них пишут. Заголовки взяты из статей, на языке публикации (английском); нажми на него, чтобы открыть карточку, или на СМИ, чтобы прочитать статью."})}</p>
+      "fr": "Rangés par catégorie, puis par nombre de médias qui en parlent. Les titres sont ceux des articles, dans leur langue de publication (l'anglais) ; clique dessus pour ouvrir la fiche du fait, ou sur un média pour lire son article.",
+      "en": "Grouped by category, then ranked by how many outlets cover them. Headlines are the articles' own, in their language of publication (English); click it to open the event's sheet, or an outlet to read its article.",
+      "es": "Agrupados por categoría y ordenados por número de medios que los cubren. Los titulares son los de los artículos, en su idioma de publicación (inglés); haz clic en él para abrir la ficha, o en un medio para leer su artículo.",
+      "pt": "Agrupados por categoria e ordenados pelo número de meios que os cobrem. Os títulos são os dos artigos, na língua de publicação (inglês); clica nele para abrir a ficha, ou num meio para ler o artigo.",
+      "de": "Nach Kategorie gruppiert, dann danach sortiert, wie viele Medien berichten. Die Überschriften stammen aus den Artikeln, in ihrer Erscheinungssprache (Englisch); klicke darauf für den Steckbrief oder auf ein Medium für dessen Artikel.",
+      "ru": "Сгруппированы по категориям, затем отсортированы по числу СМИ, которые о них пишут. Заголовки взяты из статей, на языке публикации (английском); нажми на него, чтобы открыть карточку, или на СМИ, чтобы прочитать статью."})}</p>
   {history}
   {listing}
 </section>
@@ -903,12 +965,12 @@ def build_body(facts, archive, status, now, root):
       "de": "Ein Artikel wird aufgenommen, wenn es um Macht oder um Beziehungen zwischen Staaten geht (Krieg und Waffenruhe, Diplomatie, Wahlen, Sanktionen, Proteste, Putsche, Migration …) und er mindestens ein Land oder eine internationale Organisation nennt. Sport, Kultur, Meinungsbeiträge und Meldungen ohne politische Dimension bleiben außen vor.",
       "ru": "Статья учитывается, если речь идёт о власти или отношениях между государствами (война и прекращение огня, дипломатия, выборы, санкции, протесты, перевороты, миграция…) и в ней названа хотя бы одна страна или международная организация. Спорт, культура, мнения и происшествия без политического измерения не учитываются."})}</p>
   <p class="tools-theme__desc">{LD({
-      "fr": f"Les articles qui racontent le même fait sont regroupés d'après les mots, les noms et les pays qu'ils ont en commun ; un fait repris par des médias différents est classé plus haut. Pour couvrir tous les pays, chaque grande région ({regions}) a au moins un fait quand il y en a un, aucune région ne dépasse {DEFAULT_PER_REGION} faits et aucun pays {MAX_PER_COUNTRY}.",
-      "en": f"Articles telling the same story are grouped by the words, names and countries they share; a story covered by different outlets ranks higher. To cover every country, each major region ({', '.join(REGION_NAMES[r][1] for r in geo.REGIONS)}) gets at least one event when there is one, no region gets more than {DEFAULT_PER_REGION} events and no country more than {MAX_PER_COUNTRY}.",
-      "es": f"Los artículos que cuentan el mismo hecho se agrupan según las palabras, los nombres y los países que comparten; un hecho cubierto por medios distintos sube en la clasificación. Para cubrir todos los países, cada gran región ({', '.join(REGION_NAMES[r][2] for r in geo.REGIONS)}) tiene al menos un hecho cuando lo hay, ninguna región supera los {DEFAULT_PER_REGION} hechos y ningún país los {MAX_PER_COUNTRY}.",
-      "pt": f"Os artigos que contam o mesmo facto são agrupados pelas palavras, nomes e países que partilham; um facto coberto por meios diferentes sobe na classificação. Para cobrir todos os países, cada grande região ({', '.join(REGION_NAMES[r][3] for r in geo.REGIONS)}) tem pelo menos um facto quando existe, nenhuma região passa de {DEFAULT_PER_REGION} factos e nenhum país de {MAX_PER_COUNTRY}.",
-      "de": f"Artikel über dasselbe Ereignis werden nach gemeinsamen Wörtern, Namen und Ländern gruppiert; ein Ereignis, über das verschiedene Medien berichten, steht weiter oben. Damit alle Länder vorkommen, erhält jede Weltregion ({', '.join(REGION_NAMES[r][4] for r in geo.REGIONS)}) mindestens ein Ereignis, wenn es eines gibt, keine Region mehr als {DEFAULT_PER_REGION} und kein Land mehr als {MAX_PER_COUNTRY}.",
-      "ru": f"Статьи об одном и том же событии группируются по общим словам, именам и странам; событие, о котором пишут разные СМИ, поднимается выше. Чтобы охватить все страны, каждый крупный регион ({', '.join(REGION_NAMES[r][5] for r in geo.REGIONS)}) получает хотя бы одно событие, если оно есть, ни один регион — больше {DEFAULT_PER_REGION}, ни одна страна — больше {MAX_PER_COUNTRY}."})}</p>
+      "fr": f"Les articles qui racontent le même fait sont regroupés d'après les mots, les noms et les pays qu'ils ont en commun ; un fait repris par des médias différents est classé plus haut. Pour couvrir tous les pays, chaque grande région ({regions}) a au moins un fait quand il y en a un, aucune région ne dépasse {DEFAULT_PER_REGION} faits et aucun pays {MAX_PER_COUNTRY}. La catégorie est déduite des mots des titres ; chacune vise au moins {MIN_PER_CATEGORY} faits, quitte à dépasser ces plafonds.",
+      "en": f"Articles telling the same story are grouped by the words, names and countries they share; a story covered by different outlets ranks higher. To cover every country, each major region ({', '.join(REGION_NAMES[r][1] for r in geo.REGIONS)}) gets at least one event when there is one, no region gets more than {DEFAULT_PER_REGION} events and no country more than {MAX_PER_COUNTRY}. The category comes from the words in the headlines; each one aims for at least {MIN_PER_CATEGORY} events, even beyond those limits.",
+      "es": f"Los artículos que cuentan el mismo hecho se agrupan según las palabras, los nombres y los países que comparten; un hecho cubierto por medios distintos sube en la clasificación. Para cubrir todos los países, cada gran región ({', '.join(REGION_NAMES[r][2] for r in geo.REGIONS)}) tiene al menos un hecho cuando lo hay, ninguna región supera los {DEFAULT_PER_REGION} hechos y ningún país los {MAX_PER_COUNTRY}. La categoría se deduce de las palabras de los titulares; cada una aspira a tener al menos {MIN_PER_CATEGORY} hechos, aunque se superen esos límites.",
+      "pt": f"Os artigos que contam o mesmo facto são agrupados pelas palavras, nomes e países que partilham; um facto coberto por meios diferentes sobe na classificação. Para cobrir todos os países, cada grande região ({', '.join(REGION_NAMES[r][3] for r in geo.REGIONS)}) tem pelo menos um facto quando existe, nenhuma região passa de {DEFAULT_PER_REGION} factos e nenhum país de {MAX_PER_COUNTRY}. A categoria é deduzida das palavras dos títulos; cada uma procura ter pelo menos {MIN_PER_CATEGORY} factos, mesmo ultrapassando esses limites.",
+      "de": f"Artikel über dasselbe Ereignis werden nach gemeinsamen Wörtern, Namen und Ländern gruppiert; ein Ereignis, über das verschiedene Medien berichten, steht weiter oben. Damit alle Länder vorkommen, erhält jede Weltregion ({', '.join(REGION_NAMES[r][4] for r in geo.REGIONS)}) mindestens ein Ereignis, wenn es eines gibt, keine Region mehr als {DEFAULT_PER_REGION} und kein Land mehr als {MAX_PER_COUNTRY}. Die Kategorie ergibt sich aus den Wörtern der Überschriften; jede soll mindestens {MIN_PER_CATEGORY} Ereignisse haben, notfalls über diese Grenzen hinaus.",
+      "ru": f"Статьи об одном и том же событии группируются по общим словам, именам и странам; событие, о котором пишут разные СМИ, поднимается выше. Чтобы охватить все страны, каждый крупный регион ({', '.join(REGION_NAMES[r][5] for r in geo.REGIONS)}) получает хотя бы одно событие, если оно есть, ни один регион — больше {DEFAULT_PER_REGION}, ни одна страна — больше {MAX_PER_COUNTRY}. Категория определяется по словам заголовков; в каждой должно быть не меньше {MIN_PER_CATEGORY} событий, даже сверх этих пределов."})}</p>
   <p class="tools-theme__desc">{LD({
       "fr": "Sélection automatique, sans avis ni commentaire : les médias couvrent certaines régions plus que d'autres (le quota par région compense en partie ce biais) et le regroupement peut se tromper. Les titres et les liens sont ceux des médias ; vérifie toujours auprès des sources.",
       "en": "Automatic selection, with no opinion or commentary: outlets cover some regions more than others (the per-region quota partly offsets this bias) and the grouping can be wrong. Headlines and links are the outlets' own; always check the sources.",
@@ -1013,8 +1075,8 @@ def main(argv=None):
     for c in chosen:
         print(f"  {span_days(c):<14} {c['region']:<5} {','.join(c['countries']) or '-':<12} "
               f"{len(c['sources'])} médias  {c['lead']['title'][:100]}")
-        fig = kd.figures(c["members"], SOURCE_NAMES, kd.kind_of(c["members"]))
-        print(f"{'':>24}= {kd.kind_of(c['members'])}, morts {sorted(fig['dead'])}, blessés {sorted(fig['hurt'])}, "
+        fig = kd.figures(c["members"], SOURCE_NAMES, c["kind"])
+        print(f"{'':>24}= {c['cat']}/{c['kind']}, morts {sorted(fig['dead'])}, blessés {sorted(fig['hurt'])}, "
               f"extraits : {' | '.join(m['x'][:70] for m in pick_extracts(c)) or 'aucun'}")
         for m in c["members"][:8]:
             if m is not c["lead"]:

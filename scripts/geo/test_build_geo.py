@@ -197,11 +197,11 @@ class Clustering(unittest.TestCase):
 
 
 class Selection(unittest.TestCase):
-    def fact(self, region, primary, n, i):
+    def fact(self, region, primary, n, i, cat="war"):
         lead = {"title": f"fact {i}", "url": f"https://example.org/{i}", "source": "bbc",
                 "date": NOW.isoformat(), "id": f"{i:016x}"}
         return {"lead": lead, "members": [lead] * n, "sources": [dict(lead, source=s) for s in list(bg.SOURCE_NAMES)[:n]],
-                "countries": [primary] if primary else [], "primary": primary, "region": region, "orgs": [],
+                "countries": [primary] if primary else [], "primary": primary, "region": region, "orgs": [], "cat": cat,
                 "first": NOW.isoformat(), "date": NOW.isoformat(), "geo_title": True}
 
     def test_twenty_at_most_with_every_region_and_caps(self):
@@ -223,8 +223,18 @@ class Selection(unittest.TestCase):
         counts = [len(c["sources"]) for c in chosen]
         self.assertEqual(counts, sorted(counts, reverse=True))
 
+    def test_every_category_is_served_and_war_is_capped(self):
+        facts = [self.fact("eu" if i % 2 else "mena", c, 9, i) for i, c in enumerate(
+            ["UA", "IL", "PL", "LB", "FI", "SY", "RO", "YE", "EE", "IQ", "LT", "IR"])]
+        facts += [self.fact("as", "CN", 1, 100 + i, cat) for i, cat in enumerate(
+            ["cyber", "ai", "tech", "industry", "diplomacy"] * 3)]
+        cats = [c["cat"] for c in bg.select(facts)]
+        for cat in ("cyber", "ai", "tech", "industry", "diplomacy"):
+            self.assertEqual(cats.count(cat), bg.MIN_PER_CATEGORY, cat)
+        self.assertEqual(cats.count("war"), bg.MAX_PER_CATEGORY["war"])
+
     def test_single_source_only_to_represent_a_region(self):
-        facts = [self.fact("eu", c, 1, i) for i, c in enumerate(["FR", "DE", "PL"])]
+        facts = [self.fact("eu", c, 1, i, "politics") for i, c in enumerate(["FR", "DE", "PL"])]
         self.assertEqual(len(bg.select(facts)), 1)
 
 
@@ -249,13 +259,22 @@ class Fiches(unittest.TestCase):
         for k in bg.kd.KINDS:
             for t in (bg.kd.LABEL[k], bg.kd.DEFINITION[k], *bg.kd.WATCH[k]):
                 self.assertEqual(len(t), 6, k)
+        self.assertEqual(set(bg.kd.CATEGORY), set(bg.kd.KINDS))
+        self.assertEqual(set(bg.kd.CATEGORY.values()), set(bg.kd.CATEGORIES))
+        for cat in bg.kd.CATEGORIES:
+            self.assertEqual(len(bg.kd.CATEGORY_LABEL[cat]), 6, cat)
         self.assertEqual(set(bg.ORG_NAMES), set(geo.ORG_REGION))
 
     def test_kind(self):
         for title, kind in [("Boko Haram kills 56 Chadian soldiers", "conflict"),
                             ("Serbia votes in presidential election", "election"),
                             ("US and China extend trade truce despite tariffs", "economy"),
-                            ("US warship spotted off Cuba as fears of military strike mount", "tension")]:
+                            ("US warship spotted off Cuba as fears of military strike mount", "tension"),
+                            ("Thousands flee Sudan's Gallabat as army, RSF battle near Ethiopia border", "conflict"),
+                            ("Russian hackers attack Ukrainian army network", "cyber"),
+                            ("US-China AI rivalry spreads to training data", "ai"),
+                            ("Netherlands tightens semiconductor export controls", "tech"),
+                            ("EU agrees new sanctions package against Russia", "diplomacy")]:
             self.assertEqual(bg.kd.kind_of([{"title": title}]), kind, title)
 
     def test_figures(self):
@@ -285,7 +304,9 @@ class Fiches(unittest.TestCase):
 
     def test_each_fact_opens_its_sheet(self):
         facts = bg.select(bg.cluster(week()))
-        rows = "".join(bg.render_fact(c, ROOT) for c in facts)
+        rows = bg.render_categories(facts, ROOT)
+        self.assertEqual(rows.count('class="geo-cat '), 7)
+        self.assertEqual(rows.count('data-region='), len(facts))
         sheets = bg.render_fiches(facts, ROOT)
         for c in facts:
             self.assertIn(f'href="#{bg.fiche_id(c)}"', rows)

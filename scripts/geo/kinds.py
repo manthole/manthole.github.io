@@ -8,36 +8,87 @@ import re
 from collections import Counter
 
 _P = {
+    # thèmes d'abord : à égalité, « des pirates russes attaquent… » est de la cybersécurité
+    "cyber": r"cyber\w*|hack(?:s|ed|ers?|ing)?|ransomware|malware|spyware|phishing|data (?:breach|leak)\w*|ddos|botnets?|"
+             r"disinformation|zero-days?|infostealers?|APT\d+",
+    "ai": r"AI(?! Weiwei)|artificial intelligence|chatbots?|ChatGPT|OpenAI|Anthropic|DeepSeek|deepfakes?|language models?|"
+          r"machine learning|Nvidia",
+    "tech": r"tech|technolog\w*|chips?|chipmak\w*|semiconductors?|satellites?|quantum|5G|6G|robot\w*|social media|TikTok|Huawei|"
+            r"Starlink|SpaceX|internet|smartphones?|data cent(?:er|re)s?|electric vehicles?|EVs?|batter(?:y|ies)|undersea cables?|"
+            r"software|biotech\w*|spacecraft|astronauts?|space (?:station|launch|agency|race|mission)s?",
     "conflict": r"kill\w*|air ?strikes?|strikes? (?:on|in|kill\w*|hit\w*)|struck|bomb\w*|shell(?:ing|ed)|attack\w*|missiles?|"
-                r"offensive|clash(?:es|ed)? near|battles?|fighting|combat|war|rebels?|militants?|jihadi\w*|invasion|siege|front ?line",
+                r"offensive|clash(?:es|ed)? (?:near|in|between)|arm(?:y|ies)|soldiers?|troops|battles?|fighting|combat|war|rebels?|militants?|jihadi\w*|invasion|siege|front ?line",
     "tension": r"warships?|warplanes?|military aircraft|airspace|deploy\w*|troops? build-?up|violations?|violated|suspected|downed|high(?:est)? alert|military (?:strike|action|drills?|exercises?)|"
                r"fears?|threat\w*|nuclear|border tensions?|incursions?|shot down|navy|naval",
     "diplomacy": r"talks|negotiat\w*|summits?|truce|ceasefires?|cease-fire|peace|treat(?:y|ies)|accords?|pacts?|alliances?|"
-                 r"diplomat\w*|ambassadors?|embass(?:y|ies)|envoys?|mediat\w*|foreign minister\w*",
+                 r"diplomat\w*|ambassadors?|embass(?:y|ies)|envoys?|mediat\w*|foreign minister\w*|sanction\w*|embargo\w*",
     "election": r"elections?|electoral|votes?|voted|voting|voters?|ballots?|polls?|referendum\w*|run-?off|candidates?",
     "protest": r"protest\w*|demonstrat\w*|rall(?:y|ies)|unrest|riots?|sit-in|marche[sd]|blockades?|strikers?",
-    "economy": r"sanction\w*|tariffs?|trade|embargo\w*|export controls?|chips?|oil|gas|econom\w*|spending|budget|currency|imports?|exports?",
+    "economy": r"tariffs?|trade|industr\w*|factor(?:y|ies)|manufactur\w*|oil|gas|energy|pipelines?|minerals?|rare earths?|mining|"
+               r"steel|shipbuild\w*|carmakers?|automakers?|supply chains?|econom\w*|exports?|imports?|export controls?|spending|"
+               r"budget|currency|investment\w*|(?:arms|weapons) (?:sales?|deals?)",
     "justice": r"courts?|judges?|trial|tribunal|sentenc\w*|convict\w*|indict\w*|arrest\w*|jail\w*|prison\w*|detain\w*|extradit\w*|"
                r"war crimes?|human rights|press freedom|bans?|banned",
     "migration": r"refugees?|migrants?|migration|asylum|deport\w*|displace\w*|humanitarian|famine|aid|flee\w*|fled",
     "politics": r"president\w*|prime minister|governments?|cabinet|parliament\w*|coups?|juntas?|resign\w*|coalition|opposition|constitution\w*",
 }
 KINDS = tuple(_P)
+# poids d'un mot dans le titre : ceux des thèmes sont sans ambiguïté, ils comptent davantage
+_WEIGHT = {"cyber": 7, "ai": 5, "tech": 4}
+
+# Catégories de la page, dans l'ordre d'affichage. « politics » accueille ce qui n'entre dans aucune autre.
+CATEGORY = {"cyber": "cyber", "ai": "ai", "conflict": "war", "tension": "war", "diplomacy": "diplomacy",
+            "economy": "industry", "tech": "tech", "election": "politics", "protest": "politics",
+            "justice": "politics", "migration": "politics", "politics": "politics"}
+CATEGORIES = ("cyber", "ai", "war", "diplomacy", "industry", "tech", "politics")
+THEMES = {"cyber", "ai", "industry", "tech"}
+CATEGORY_LABEL = {
+    "cyber": ("Cybersécurité", "Cybersecurity", "Ciberseguridad", "Cibersegurança", "Cybersicherheit", "Кибербезопасность"),
+    "ai": ("IA", "AI", "IA", "IA", "KI", "ИИ"),
+    "war": ("Guerre", "War", "Guerra", "Guerra", "Krieg", "Война"),
+    "diplomacy": ("Diplomatie", "Diplomacy", "Diplomacia", "Diplomacia", "Diplomatie", "Дипломатия"),
+    "industry": ("Industrie", "Industry", "Industria", "Indústria", "Industrie", "Промышленность"),
+    "tech": ("Nouvelles technologies", "New technologies", "Nuevas tecnologías", "Novas tecnologias", "Neue Technologien", "Новые технологии"),
+    "politics": ("Politique et société", "Politics and society", "Política y sociedad", "Política e sociedade",
+                 "Politik und Gesellschaft", "Политика и общество"),
+}
 _RE = {k: re.compile(rf"\b(?:{p})\b", re.I) for k, p in _P.items()}
 
 LABEL = {
+    "cyber": CATEGORY_LABEL["cyber"],
+    "ai": ("Intelligence artificielle", "Artificial intelligence", "Inteligencia artificial", "Inteligência artificial",
+           "Künstliche Intelligenz", "Искусственный интеллект"),
+    "tech": CATEGORY_LABEL["tech"],
     "conflict": ("Conflit armé", "Armed conflict", "Conflicto armado", "Conflito armado", "Bewaffneter Konflikt", "Вооружённый конфликт"),
     "tension": ("Tension militaire", "Military tension", "Tensión militar", "Tensão militar", "Militärische Spannungen", "Военная напряжённость"),
     "diplomacy": ("Diplomatie", "Diplomacy", "Diplomacia", "Diplomacia", "Diplomatie", "Дипломатия"),
     "election": ("Élection", "Election", "Elecciones", "Eleições", "Wahl", "Выборы"),
     "protest": ("Contestation", "Protests", "Protestas", "Protestos", "Proteste", "Протесты"),
-    "economy": ("Économie et sanctions", "Economy and sanctions", "Economía y sanciones", "Economia e sanções", "Wirtschaft und Sanktionen", "Экономика и санкции"),
+    "economy": ("Industrie et commerce", "Industry and trade", "Industria y comercio", "Indústria e comércio", "Industrie und Handel", "Промышленность и торговля"),
     "justice": ("Justice et droits", "Justice and rights", "Justicia y derechos", "Justiça e direitos", "Justiz und Rechte", "Правосудие и права"),
     "migration": ("Migrations et aide", "Migration and aid", "Migraciones y ayuda", "Migrações e ajuda", "Migration und Hilfe", "Миграция и помощь"),
     "politics": ("Pouvoir politique", "Political power", "Poder político", "Poder político", "Politische Macht", "Политическая власть"),
 }
 
 DEFINITION = {
+    "cyber": ("Piratage, espionnage ou sabotage numérique, ou réponse d'un État à ces menaces.",
+              "Hacking, digital espionage or sabotage, or a state's response to such threats.",
+              "Piratería, espionaje o sabotaje digital, o la respuesta de un Estado a estas amenazas.",
+              "Pirataria, espionagem ou sabotagem digital, ou a resposta de um Estado a estas ameaças.",
+              "Hacking, digitale Spionage oder Sabotage – oder die Antwort eines Staates darauf.",
+              "Взлом, цифровой шпионаж или саботаж либо ответ государства на такие угрозы."),
+    "ai": ("L'intelligence artificielle comme enjeu de puissance, de sécurité ou de réglementation.",
+           "Artificial intelligence as a matter of power, security or regulation.",
+           "La inteligencia artificial como cuestión de poder, seguridad o regulación.",
+           "A inteligência artificial como questão de poder, segurança ou regulação.",
+           "Künstliche Intelligenz als Frage von Macht, Sicherheit oder Regulierung.",
+           "Искусственный интеллект как вопрос влияния, безопасности или регулирования."),
+    "tech": ("Puces, espace, télécoms, plateformes : des technologies que les États se disputent ou encadrent.",
+             "Chips, space, telecoms, platforms: technologies that states compete over or regulate.",
+             "Chips, espacio, telecomunicaciones, plataformas: tecnologías que los Estados se disputan o regulan.",
+             "Chips, espaço, telecomunicações, plataformas: tecnologias que os Estados disputam ou regulam.",
+             "Chips, Raumfahrt, Telekommunikation, Plattformen: Technologien, um die Staaten ringen oder die sie regeln.",
+             "Чипы, космос, связь, платформы: технологии, за которые государства соперничают или которые регулируют."),
     "conflict": ("Des combats, des frappes ou une attaque impliquant une armée ou un groupe armé.",
                  "Fighting, strikes or an attack involving an army or an armed group.",
                  "Combates, bombardeos o un ataque en el que participa un ejército o un grupo armado.",
@@ -68,12 +119,12 @@ DEFINITION = {
                 "Parte da população sai à rua por uma questão política.",
                 "Ein Teil der Bevölkerung geht wegen einer politischen Frage auf die Straße.",
                 "Часть населения выходит на улицы по политическому поводу."),
-    "economy": ("Commerce, sanctions, énergie ou technologies utilisés comme levier entre États.",
-                "Trade, sanctions, energy or technology used as leverage between states.",
-                "Comercio, sanciones, energía o tecnología como palanca entre Estados.",
-                "Comércio, sanções, energia ou tecnologia como alavanca entre Estados.",
-                "Handel, Sanktionen, Energie oder Technologie als Druckmittel zwischen Staaten.",
-                "Торговля, санкции, энергетика или технологии как рычаг давления между государствами."),
+    "economy": ("Production, commerce, énergie ou matières premières au cœur des relations entre États.",
+                "Production, trade, energy or raw materials at the heart of relations between states.",
+                "Producción, comercio, energía o materias primas en el centro de las relaciones entre Estados.",
+                "Produção, comércio, energia ou matérias-primas no centro das relações entre Estados.",
+                "Produktion, Handel, Energie oder Rohstoffe im Zentrum der Beziehungen zwischen Staaten.",
+                "Производство, торговля, энергетика или сырьё в центре отношений между государствами."),
     "justice": ("Une décision de justice, une arrestation ou une mesure qui touche aux libertés.",
                 "A court ruling, an arrest or a measure affecting civil liberties.",
                 "Una decisión judicial, una detención o una medida que afecta a las libertades.",
@@ -95,6 +146,45 @@ DEFINITION = {
 }
 
 WATCH = {
+    "cyber": (
+        ("Attribuer une attaque prend du temps : regarde qui accuse, et sur quelles preuves techniques.",
+         "Attribution takes time: check who is accusing whom, and on what technical evidence.",
+         "Atribuir un ataque lleva tiempo: mira quién acusa y con qué pruebas técnicas.",
+         "Atribuir um ataque leva tempo: vê quem acusa e com que provas técnicas.",
+         "Die Zuordnung eines Angriffs braucht Zeit: Achte darauf, wer wen mit welchen Belegen beschuldigt.",
+         "Установить виновных непросто: смотри, кто обвиняет и на каких технических данных."),
+        ("La suite à surveiller : sanctions, correctifs publiés, autres victimes découvertes.",
+         "What to watch next: sanctions, patches released, further victims discovered.",
+         "Qué vigilar: sanciones, parches publicados, nuevas víctimas descubiertas.",
+         "O que vigiar: sanções, correções publicadas, novas vítimas descobertas.",
+         "Worauf es ankommt: Sanktionen, veröffentlichte Patches, weitere entdeckte Opfer.",
+         "За чем следить: санкции, выпущенные исправления, новые обнаруженные жертвы.")),
+    "ai": (
+        ("Distingue une démonstration ou une annonce d'un usage réel, et vérifie qui a mesuré les résultats.",
+         "Separate a demo or announcement from real use, and check who measured the results.",
+         "Distingue una demostración o un anuncio de un uso real, y comprueba quién midió los resultados.",
+         "Distingue uma demonstração ou um anúncio de um uso real, e vê quem mediu os resultados.",
+         "Unterscheide Vorführung oder Ankündigung von echtem Einsatz und prüfe, wer die Ergebnisse gemessen hat.",
+         "Отличай демонстрацию или анонс от реального применения и проверяй, кто измерял результаты."),
+        ("La suite à surveiller : règles adoptées, accès aux puces et aux données, usages militaires.",
+         "What to watch next: rules adopted, access to chips and data, military uses.",
+         "Qué vigilar: normas adoptadas, acceso a chips y datos, usos militares.",
+         "O que vigiar: regras adotadas, acesso a chips e dados, usos militares.",
+         "Worauf es ankommt: beschlossene Regeln, Zugang zu Chips und Daten, militärische Nutzung.",
+         "За чем следить: принятые правила, доступ к чипам и данным, военное применение.")),
+    "tech": (
+        ("Regarde qui contrôle la fabrication, les brevets et les matériaux : c'est là que se crée la dépendance.",
+         "Check who controls manufacturing, patents and materials: that is where dependence comes from.",
+         "Mira quién controla la fabricación, las patentes y los materiales: ahí nace la dependencia.",
+         "Vê quem controla o fabrico, as patentes e os materiais: é aí que nasce a dependência.",
+         "Achte darauf, wer Fertigung, Patente und Materialien kontrolliert: Dort entsteht Abhängigkeit.",
+         "Смотри, кто контролирует производство, патенты и материалы: отсюда и возникает зависимость."),
+        ("La suite à surveiller : restrictions d'exportation, normes adoptées, solutions de remplacement.",
+         "What to watch next: export restrictions, standards adopted, alternatives being developed.",
+         "Qué vigilar: restricciones a la exportación, normas adoptadas, alternativas en desarrollo.",
+         "O que vigiar: restrições à exportação, normas adotadas, alternativas em desenvolvimento.",
+         "Worauf es ankommt: Exportbeschränkungen, Standards und Alternativen.",
+         "За чем следить: экспортные ограничения, принятые стандарты, альтернативы.")),
     "conflict": (
         ("Les bilans évoluent et viennent souvent d'une des parties : regarde qui donne le chiffre.",
          "Casualty figures change and often come from one side: check who gives the number.",
@@ -220,7 +310,7 @@ def kind_of(members):
     score = Counter()
     for m in members:
         for k, rx in _RE.items():
-            score[k] += 3 * min(2, len(rx.findall(m["title"]))) + min(1, len(rx.findall(m.get("x", ""))))
+            score[k] += _WEIGHT.get(k, 3) * min(2, len(rx.findall(m["title"]))) + min(1, len(rx.findall(m.get("x", ""))))
     if not any(score.values()):
         return "politics"
     return max(KINDS, key=lambda k: score[k])  # à égalité : ordre de _P
