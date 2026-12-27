@@ -153,8 +153,8 @@ IN|as|India,New Delhi,Delhi,Modi,Manipur|Indian|Inde,New Delhi,Modi|indien
 ID|as|Indonesia,Jakarta,Prabowo|Indonesian|Indonésie,Jakarta|indonésien
 JP|as|Japan,Tokyo,Takaichi|Japanese|Japon,Tokyo|japonais
 KZ|as|Kazakhstan,Astana|Kazakh|Kazakhstan|kazakh
-KP|as|North Korea,Pyongyang,Kim Jong Un,Kim Jong-un|North Korean|Corée du Nord,Pyongyang,Kim Jong-un|nord-coréen
-KR|as|South Korea,Seoul|South Korean|Corée du Sud,Séoul|sud-coréen
+KP|as|North Korea,N. Korea,DPRK,Pyongyang,Kim Jong Un,Kim Jong-un|North Korean,N. Korean|Corée du Nord,Pyongyang,Kim Jong-un|nord-coréen
+KR|as|South Korea,S. Korea,Seoul|South Korean,S. Korean|Corée du Sud,Séoul|sud-coréen
 KG|as|Kyrgyzstan,Bishkek|Kyrgyz|Kirghizistan|kirghiz
 LA|as|Laos,Vientiane|Laotian|Laos|laotien
 MY|as|Malaysia,Kuala Lumpur,Anwar Ibrahim|Malaysian|Malaisie,Kuala Lumpur|malaisien

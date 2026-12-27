@@ -47,10 +47,11 @@ WEEK_DAYS = 7
 MAX_FACTS = 20
 MAX_PER_REGION = {"world": 3}   # 6 par défaut
 DEFAULT_PER_REGION = 6
-MAX_PER_COUNTRY = 3
+MAX_PER_COUNTRY = 2
 LINK_DAYS = 3        # écart maximal entre un article et le reste de son fait
 SIM_JOIN = 0.30      # similarité minimale pour rattacher un article à un fait
 SIM_MERGE = 0.42     # similarité minimale pour fusionner deux faits
+SIM_TOPIC = 0.20     # … ou deux faits qui concernent exactement les mêmes pays (une même crise)
 
 # Médias internationaux, flux « monde » en anglais (une seule langue : le regroupement compare
 # les mots des titres). « cc » : pays du média, affiché dans la liste des sources.
@@ -400,7 +401,41 @@ def cluster(items):
     merged = {}
     for g, G in enumerate(groups):
         merged.setdefault(find(g), []).extend(G["members"])
-    return [describe([items[i] for i in sorted(ms)], [vecs[i] for i in sorted(ms)]) for ms in merged.values()]
+    groups = [sorted(ms) for ms in merged.values()]
+
+    # Une même crise racontée plusieurs jours sous des angles différents (« navire américain au large
+    # de Cuba », « Cuba ne se rendra pas ») : mêmes pays concernés et vocabulaire proche → un seul fait.
+    facts = [describe([items[i] for i in ms], [vecs[i] for i in ms]) for ms in groups]
+    sums = []
+    for ms in groups:
+        acc = {}
+        for i in ms:
+            for t, w in vecs[i].items():
+                acc[t] = acc.get(t, 0.0) + w
+        sums.append(acc)
+    norms = [_norm(a) for a in sums]
+    parent = list(range(len(groups)))
+    by_set = {}
+    for k, f in enumerate(facts):
+        if f["countries"]:
+            by_set.setdefault(frozenset(f["countries"]), []).append(k)
+    for ks in by_set.values():
+        for a in range(len(ks)):
+            for b in range(a + 1, len(ks)):
+                p, q = ks[a], ks[b]
+                if find(p) != find(q) and _cos(sums[p], norms[p], sums[q], norms[q]) >= SIM_TOPIC:
+                    parent[find(p)] = find(q)
+    final = {}
+    for k in range(len(groups)):
+        final.setdefault(find(k), []).append(k)
+    out = []
+    for ks in final.values():
+        if len(ks) == 1:
+            out.append(facts[ks[0]])
+        else:
+            ms = sorted(i for k in ks for i in groups[k])
+            out.append(describe([items[i] for i in ms], [vecs[i] for i in ms]))
+    return out
 
 
 def describe(members, vecs):
@@ -428,10 +463,13 @@ def describe(members, vecs):
     if weights:
         top = weights.most_common(1)[0][1]
         involved = [c for c, w in weights.most_common() if w >= 0.3 * top][:4]
-    # les États-Unis agissent partout : quand un autre pays est concerné, c'est lui qui situe le fait
+    # Les États-Unis agissent partout : quand un autre pays est autant cité qu'eux, c'est lui qui
+    # situe le fait (navires américains au large de Cuba : Amérique latine). Quand les États-Unis
+    # dominent (une loi américaine qui vise la Chine), le fait est classé « Monde ».
     core = [c for c in involved if c != "US"] or involved
     region = geo.WORLD
-    if core:
+    us_led = "US" in involved and len(involved) > 1 and sum(weights[c] for c in core) < weights["US"]
+    if core and not us_led:
         by_region = Counter()
         for c in core:
             by_region[geo.COUNTRIES[c]] += weights[c]
@@ -439,7 +477,7 @@ def describe(members, vecs):
         region = ranked[0][0]
         if len(ranked) > 1 and ranked[1][1] >= 0.8 * ranked[0][1]:
             region = geo.WORLD
-    elif orgs:
+    elif orgs and not us_led:
         region = geo.ORG_REGION[orgs.most_common(1)[0][0]]
 
     def lead_score(pair):
@@ -743,6 +781,7 @@ def main(argv=None):
                 print(f"archive publiée inaccessible (HTTP {exc.code}) : arrêt pour ne pas perdre l'historique")
                 return 1
             print("pas encore d'archive publiée : première exécution")
+        bn.TIMEOUT = 40  # certains flux répondent lentement aux serveurs de GitHub
         with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
             for src, got, ok, errors in pool.map(lambda s: fetch_source(s, now), SOURCES):
                 fresh += got

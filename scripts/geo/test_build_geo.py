@@ -141,6 +141,26 @@ class Clustering(unittest.TestCase):
         self.assertEqual(by_lead[3]["region"], "af")
         self.assertEqual(by_lead[3]["primary"], "SD")
 
+    def test_same_crisis_on_several_days_is_one_fact(self):
+        facts = bg.cluster([
+            item("US warship spotted off Cuba as fears of military strike mount", "hindu", 30),
+            item("US warship spotted off Cuban coast", "france24", 29),
+            item("Cuban President says will not surrender in face of U.S. aggression", "lemonde", 8),
+            item("Wave of US military aircraft deploy near Cuba as fears of strike grow", "cna", 6),
+            item("Russian missiles target Kyiv as Christmas truce ends", "npr", 20),
+        ] + week())   # le reste de la semaine : la rareté des mots se mesure sur tous les articles
+        cuba = [f for f in facts if "CU" in f["countries"]]
+        self.assertEqual([len(f["members"]) for f in cuba], [4], [[m["title"] for m in f["members"]] for f in cuba])
+        self.assertEqual(len([f for f in facts if "UA" in f["countries"]]), 1)   # Kyiv : un seul fait
+        cuba = cuba[0]
+        self.assertEqual(cuba["region"], "la")
+
+    def test_region_when_the_us_dominates(self):
+        f = bg.cluster([item("US judge blocks Trump plan to deport Somali refugees", "guardian", 2)])[0]
+        self.assertEqual(f["region"], "world")
+        f = bg.cluster([item("Top diplomats of S. Korea, U.S. reaffirm commitment to alliance", "yonhap", 2)])[0]
+        self.assertEqual(f["region"], "as")
+
     def test_us_does_not_move_a_fact_to_north_america(self):
         f = bg.cluster([item("US ambassador says Cuba is the most isolated it has ever been", "aljazeera", 2)])[0]
         self.assertEqual(f["region"], "la")
