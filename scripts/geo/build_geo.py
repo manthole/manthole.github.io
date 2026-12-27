@@ -9,7 +9,8 @@ Lancé par GitHub Actions (toutes les 6 heures et à chaque publication), après
 4. regroupe les articles qui racontent le même fait et classe les faits par nombre de médias ;
 5. retient 20 faits au plus sur 7 jours, avec au moins un fait par grande région du monde quand il
    y en a un, 6 au plus par région et 3 au plus par pays ;
-6. écrit la page : titres, dates et liens seulement (le contenu reste chez les médias).
+6. écrit la page : titres, dates, liens et, dans la fiche de chaque fait, de très courts extraits
+   attribués (EXTRACT_MAX caractères) ; le contenu reste chez les médias.
 
 Sécurité : les flux sont des données NON FIABLES (mêmes protections que build_news.py :
 taille et durée bornées, DTD refusées, tout le texte échappé, seuls les liens http(s) gardés).
@@ -36,6 +37,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "news"))
 import build_news as bn  # noqa: E402  (téléchargement, lecture des flux, langues, échappement)
 import countries as geo  # noqa: E402
+import kinds as kd  # noqa: E402
 
 from build_news import L5, LD, LANGS, e, parse_date  # noqa: E402
 
@@ -48,6 +50,7 @@ MAX_FACTS = 20
 MAX_PER_REGION = {"world": 3}   # 6 par défaut
 DEFAULT_PER_REGION = 6
 MAX_PER_COUNTRY = 2
+EXTRACT_MAX = 180    # longueur maximale d'un extrait du résumé fourni dans le flux
 LINK_DAYS = 3        # écart maximal entre un article et le reste de son fait
 SIM_JOIN = 0.30      # similarité minimale pour rattacher un article à un fait
 SIM_MERGE = 0.42     # similarité minimale pour fusionner deux faits
@@ -247,6 +250,23 @@ def parse_feed(data):
     return out
 
 
+DATELINE = re.compile(r"^[A-Z][A-Za-z .,/'-]{2,40}\d{0,2} ?\((?:Yonhap|Reuters|AP|AFP|Kyodo)\) ?(?:--|—|–|-) ?")
+SENTENCE_END = re.compile(r"(?<=[a-z0-9)]{3})[.!?][\"”’']?(?=\s+[A-Z“\"‘])")
+
+
+def extract(summary, title):
+    """Très court extrait du résumé du flux : la première phrase, coupée à EXTRACT_MAX caractères."""
+    t = DATELINE.sub("", summary or "").strip()
+    end = SENTENCE_END.search(t, 40)
+    if end and end.end() <= EXTRACT_MAX:
+        t = t[:end.end()]
+    elif len(t) > EXTRACT_MAX:
+        t = t[:EXTRACT_MAX - 1].rsplit(" ", 1)[0].rstrip(" ,;:-–—") + "…"
+    # trop court, ou simple répétition du titre : aucun intérêt
+    new = set(words(t)) - set(words(title))
+    return t if len(t) >= 40 and len(new) >= 3 else ""
+
+
 def items_from_feed(source, data, now):
     items = []
     for title, link, date, summary in parse_feed(data):
@@ -262,14 +282,15 @@ def items_from_feed(source, data, now):
         home = DOMESTIC.get(source["id"])
         if home and not (set(geo.countries(title)) - {"US"}) and home not in tags["cs"]:
             tags["cs"] = [home] + tags["cs"][:5]
-        # du résumé, on ne garde que des faits extraits : pays, organisations, quelques mots-clés
+        # du résumé, on ne garde que des faits extraits (pays, organisations, mots-clés) et un court extrait
         tw = set(words(title))
         terms = []
         for w in words(summary[:600]):
             if w not in tw and w not in terms:
                 terms.append(w)
         items.append({"id": hashlib.sha1(url.encode()).hexdigest()[:16], "title": title, "url": url,
-                      "source": source["id"], "date": d.isoformat(timespec="seconds"), **tags, "ts": terms[:20]})
+                      "source": source["id"], "date": d.isoformat(timespec="seconds"), **tags, "ts": terms[:20],
+                      "x": extract(summary, title)})
     return items
 
 
@@ -281,7 +302,9 @@ def valid_item(x):
             and x.get("source") in SOURCE_NAMES and parse_date(x.get("date"))
             and isinstance(x.get("cs"), list) and all(isinstance(c, str) and c in geo.COUNTRIES for c in x["cs"])
             and isinstance(x.get("os"), list) and all(isinstance(o, str) and o in geo.ORG_REGION for o in x["os"])
-            and isinstance(x.get("ts"), list) and all(isinstance(t, str) and TERM.fullmatch(t) for t in x["ts"]))
+            and isinstance(x.get("ts"), list) and all(isinstance(t, str) and TERM.fullmatch(t) for t in x["ts"])
+            # absent des articles archivés avant l'ajout des fiches
+            and isinstance(x.get("x", ""), str) and len(x.get("x", "")) <= EXTRACT_MAX)
 
 
 def merge(archive, fresh, now):
@@ -618,15 +641,174 @@ def render_fact(c, root):
     region = c["region"]
     places = "".join(f'<span class="geo-country">{flag(cc, root)}{country_name(cc)}</span>' for cc in c["countries"])
     srcs = " · ".join(bn.link(s["url"], SOURCE_NAMES[s["source"]]) for s in c["sources"])
-    title = bn.safe_url(lead["url"])
-    title_html = (f'<a class="geo-title" href="{e(title)}" rel="noopener nofollow" target="_blank">{e(lead["title"])}</a>'
-                  if title else f'<span class="geo-title">{e(lead["title"])}</span>')
+    title_html = (f'<a class="news-open" href="#{fiche_id(c)}" aria-haspopup="dialog">'
+                  f'<span class="news-title geo-title">{e(lead["title"])}</span>'
+                  f'<span class="news-cta" aria-hidden="true">{bn.L("fiche", "details")} ›</span></a>')
     return (f'<li class="news-row geo-row geo-row--{region}" data-region="{region}">'
             f'<span class="geo-row__head"><span class="news-date">{span_days(c)}</span> '
             f'<span class="news-kind">{L5(*REGION_SHORT[region])}</span> '
             f'<span class="geo-countries">{places}</span></span>'
             f'{title_html}'
             f'<span class="news-meta"><span class="news-count">{n_media(len(c["sources"]))}</span> {srcs}</span></li>')
+
+
+def fiche_id(c):
+    return "f-" + re.sub(r"[^0-9a-f]", "", c["lead"]["id"])[:16]
+
+
+ORG_NAMES = {
+    "UN": ("ONU", "UN", "ONU", "ONU", "UNO", "ООН"), "NATO": ("OTAN", "NATO", "OTAN", "NATO", "NATO", "НАТО"),
+    "EU": ("Union européenne", "European Union", "Unión Europea", "União Europeia", "Europäische Union", "Евросоюз"),
+    "AU": ("Organisations africaines", "African organisations", "Organizaciones africanas", "Organizações africanas",
+           "Afrikanische Organisationen", "Африканские организации"),
+    "ASEAN": ("ASEAN",) * 5 + ("АСЕАН",),
+    "ARAB": ("Organisations arabes", "Arab organisations", "Organizaciones árabes", "Organizações árabes",
+             "Arabische Organisationen", "Арабские организации"),
+    "G7": ("G7, G20, BRICS ou OPEP", "G7, G20, BRICS or OPEC", "G7, G20, BRICS u OPEP", "G7, G20, BRICS ou OPEP",
+           "G7, G20, BRICS oder OPEC", "G7, G20, БРИКС или ОПЕК"),
+    "WTO": ("OMC, FMI ou Banque mondiale", "WTO, IMF or World Bank", "OMC, FMI o Banco Mundial", "OMC, FMI ou Banco Mundial",
+            "WTO, IWF oder Weltbank", "ВТО, МВФ или Всемирный банк"),
+    "ICC": ("Justice internationale", "International courts", "Justicia internacional", "Justiça internacional",
+            "Internationale Gerichte", "Международные суды"),
+    "IAEA": ("AIEA", "IAEA", "OIEA", "AIEA", "IAEO", "МАГАТЭ"),
+    "COP": ("Conférence climat (COP)", "Climate conference (COP)", "Conferencia del clima (COP)", "Conferência do clima (COP)",
+            "Klimakonferenz (COP)", "Климатическая конференция (COP)"),
+    "LATAM": ("Organisations latino-américaines", "Latin American organisations", "Organizaciones latinoamericanas",
+              "Organizações latino-americanas", "Lateinamerikanische Organisationen", "Латиноамериканские организации"),
+    "PIF": ("Forum des îles du Pacifique", "Pacific Islands Forum", "Foro de las Islas del Pacífico",
+            "Fórum das Ilhas do Pacífico", "Pazifik-Insel-Forum", "Форум тихоокеанских островов"),
+}
+DEAD = ("Morts", "Killed", "Muertos", "Mortos", "Tote", "Погибшие")
+HURT = ("Blessés", "Injured", "Heridos", "Feridos", "Verletzte", "Раненые")
+
+
+def pick_extracts(c, limit=4):
+    """Un extrait par média, sans répéter la même chose : l'article affiché d'abord, puis ceux qui
+    apportent des mots nouveaux."""
+    order = [c["lead"]] + [m for m in c["sources"] + c["members"][::-1] if m is not c["lead"]]
+    out, used, known = [], set(), set()
+    for m in order:
+        name, text = SOURCE_NAMES[m["source"]], m.get("x", "")
+        w = set(words(text))
+        if not text or name in used or (known and len(w - known) < 0.4 * len(w)):
+            continue
+        out.append(m)
+        used.add(name)
+        known |= w
+        if len(out) == limit:
+            break
+    return out
+
+
+def figure_lines(fig):
+    """« 56 (BBC News, DW) · 53 (NPR) » : les valeurs les plus citées, chacune avec ses médias."""
+    top = sorted(fig.items(), key=lambda kv: (-len(kv[1]), -kv[0]))[:3]
+    return " · ".join(f'<strong>{n}</strong> <span class="fiche__src">({e(", ".join(who[:4]))})</span>' for n, who in top)
+
+
+def render_fiche(c, root):
+    fid, region, kind = fiche_id(c), c["region"], kd.kind_of(c["members"])
+    label = L5(*kd.LABEL[kind])
+    names = [SOURCE_NAMES[m["source"]] for m in c["sources"]]
+    n = len(names)
+
+    def row(lab, value):
+        return f"<dt>{L5(*lab)}</dt><dd>{value}</dd>"
+
+    facts = [row(("Type", "Type", "Tipo", "Tipo", "Art", "Тип"), label),
+             row(("Période", "Period", "Período", "Período", "Zeitraum", "Период"), e(span_days(c)))]
+    if c["countries"]:
+        facts.append(row(("Pays concernés", "Countries involved", "Países implicados", "Países envolvidos",
+                          "Beteiligte Länder", "Страны"),
+                         '<span class="geo-countries">' + "".join(
+                             f'<span class="geo-country">{flag(cc, root)}{country_name(cc)}</span>' for cc in c["countries"])
+                         + "</span>"))
+    if c["orgs"]:
+        facts.append(row(("Organisations citées", "Organisations mentioned", "Organizaciones citadas",
+                          "Organizações citadas", "Genannte Organisationen", "Организации"),
+                         " · ".join(L5(*ORG_NAMES[o]) for o in c["orgs"])))
+    fig = kd.figures(c["members"], SOURCE_NAMES)
+    for key, lab in (("dead", DEAD), ("hurt", HURT)):
+        if fig[key]:
+            facts.append(row(tuple(f"{a} ({b})" for a, b in zip(lab, (
+                "chiffres cités", "figures quoted", "cifras citadas", "números citados", "genannte Zahlen", "по данным СМИ"))),
+                figure_lines(fig[key])))
+    facts.append(row(("Médias", "Outlets", "Medios", "Meios", "Medien", "СМИ"),
+                     f'<span class="news-count">{n}</span> {e(", ".join(names))}'))
+
+    def block(title, inner, cls=""):
+        return f'<section class="fiche__block {cls}"><h4>{L5(*title)}</h4>{inner}</section>'
+
+    body = ""
+    quotes = pick_extracts(c)
+    if quotes:
+        lis = "".join(f'<li><q class="geo-quote">{e(m["x"])}</q> <span class="fiche__src">— '
+                      f'{bn.link(m["url"], SOURCE_NAMES[m["source"]])}, {short_day(m["date"])}</span></li>' for m in quotes)
+        note = L5("Courts extraits des médias, dans leur langue (anglais).", "Short extracts from the outlets.",
+                  "Breves extractos de los medios, en su idioma (inglés).", "Breves excertos dos meios, na sua língua (inglês).",
+                  "Kurze Auszüge aus den Medien, in ihrer Sprache (Englisch).", "Короткие цитаты из СМИ на языке оригинала (английском).")
+        body += block(("Ce qui s'est passé", "What happened", "Qué ha pasado", "O que aconteceu", "Was passiert ist", "Что произошло"),
+                      f'<p class="fiche__note">{note}</p><ul class="fiche__articles">{lis}</ul>')
+    body += block(("Les faits", "The facts", "Los hechos", "Os factos", "Die Fakten", "Факты"),
+                  f'<dl class="fiche__facts">{"".join(facts)}</dl>')
+
+    shown = c["members"] if len(c["members"]) <= 14 else c["members"][:4] + c["members"][-10:]
+    lis = "".join(f'<li><span class="news-date">{e(parse_date(m["date"]).astimezone(bn.PARIS).strftime("%d/%m %H:%M"))}</span> '
+                  f'{bn.link(m["url"], m["title"])} <span class="fiche__src">{e(SOURCE_NAMES[m["source"]])}</span></li>' for m in shown)
+    body += block(("Au fil des articles", "As it was reported", "Cronología de los artículos", "Cronologia dos artigos",
+                   "Chronologie der Artikel", "Хронология публикаций"), f'<ul class="fiche__articles">{lis}</ul>')
+
+    # résumé à réexpliquer : rédigé dans chaque langue à partir des seuls faits extraits
+    a, b, same = bn.long_day(c["first"]), bn.long_day(c["date"]), short_day(c["first"]) == short_day(c["date"])
+    country_name("FR")  # charge _NAMES
+    texts = {}
+    for i, x in enumerate(LANGS):
+        src = bn.join_list([e(y) for y in names[:5]], x) + (" …" if n > 5 else "")
+        where = ", ".join(e((_NAMES.get(cc) or {}).get(x, cc)) for cc in c["countries"])
+        when = a[x] if same else f"{a[x]} – {b[x]}"
+        t = f"{when} · {e(kd.LABEL[kind][i])}" + (f" · {where}" if where else "") + ". "
+        t += {"fr": f"{n} média{'s en parlent' if n > 1 else ' en parle'} ({src}).",
+              "en": f"Covered by {n} outlet{'s' if n > 1 else ''} ({src}).",
+              "es": f"Lo cubre{'n' if n > 1 else ''} {n} medio{'s' if n > 1 else ''} ({src}).",
+              "pt": f"Coberto por {n} meio{'s' if n > 1 else ''} ({src}).",
+              "de": f"{n} {'Medien berichten' if n > 1 else 'Medium berichtet'} darüber ({src}).",
+              "ru": f"Об этом пишут СМИ: {n} ({src})."}[x]
+        for key, lab in (("dead", DEAD), ("hurt", HURT)):
+            if fig[key]:
+                vals = sorted(sorted(fig[key], key=lambda v: (-len(fig[key][v]), -v))[:3])
+                t += f" {lab[i]}{' ' if x == 'fr' else ''}: " + (str(vals[0]) if len(vals) == 1 else f"{vals[0]}–{vals[-1]}") + {
+                    "fr": " selon les articles.", "en": " depending on the article.", "es": " según los artículos.",
+                    "pt": " segundo os artigos.", "de": " je nach Artikel.", "ru": " по данным статей."}[x]
+        texts[x] = t + " " + e(kd.DEFINITION[kind][i])
+    body += block(("Clés de lecture", "How to read it", "Claves de lectura", "Chaves de leitura", "Zur Einordnung", "Как это читать"),
+                  '<ul class="fiche__protect">' + "".join(f"<li>{L5(*w)}</li>" for w in kd.WATCH[kind]) + "</ul>")
+    body += block(("En 30 secondes", "In 30 seconds", "En 30 segundos", "Em 30 segundos", "In 30 Sekunden", "За 30 секунд"),
+                  f'<div class="fiche__term"><div class="fiche__termbar"><span class="fiche__prompt" aria-hidden="true">$ explain --30s</span>'
+                  f'<button class="fiche__copy" type="button">{bn.L("copier", "copy")}</button></div>'
+                  f'<p class="fiche__pitch">{LD(texts)}<span class="fiche__caret" aria-hidden="true"></span></p></div>', "fiche__block--pitch")
+    legal = L5("Fiche générée automatiquement à partir des titres et résumés des médias ; les clés de lecture sont générales et ne décrivent pas ce fait en particulier. Les chiffres peuvent avoir changé : vérifie auprès des sources.",
+               "Automatically generated from the outlets' headlines and summaries; the reading tips are general and do not describe this event in particular. Figures may have changed: check the sources.",
+               "Ficha generada automáticamente a partir de titulares y resúmenes de los medios; las claves de lectura son generales y no describen este hecho en particular. Las cifras pueden haber cambiado: verifica en las fuentes.",
+               "Ficha gerada automaticamente a partir dos títulos e resumos dos meios; as chaves de leitura são gerais e não descrevem este facto em particular. Os números podem ter mudado: verifica nas fontes.",
+               "Automatisch aus Überschriften und Zusammenfassungen der Medien erstellt; die Hinweise zur Einordnung sind allgemein und beschreiben nicht dieses Ereignis. Zahlen können sich geändert haben: Prüfe die Quellen.",
+               "Карточка создана автоматически по заголовкам и аннотациям СМИ; пояснения общие и не описывают именно это событие. Цифры могли измениться: проверяй источники.")
+    return f"""<section class="fiche geo-row--{region}" id="{fid}" role="dialog" aria-modal="true" aria-labelledby="{fid}-t">
+<a class="fiche__backdrop" href="#_" data-fiche-close tabindex="-1" aria-hidden="true"></a>
+<div class="fiche__panel" tabindex="-1">
+<div class="fiche__bar"><a class="fiche__close" href="#_" data-fiche-close>{bn.L("Fermer", "Close")} <span aria-hidden="true">✕</span></a></div>
+<header class="fiche__head">
+<p class="fiche__kicker"><span class="fiche__type"><span class="fiche__dot" aria-hidden="true"></span>{label}</span> <span class="fiche__meta">{span_days(c)} · {n_media(n)}</span></p>
+<h3 class="fiche__title" id="{fid}-t">{e(c["lead"]["title"])}</h3>
+<p class="fiche__def">{L5(*kd.DEFINITION[kind])}</p>
+</header>
+{body}
+<p class="fiche__legal">{legal}</p>
+</div>
+</section>"""
+
+
+def render_fiches(facts, root):
+    return '<div class="news-fiches">' + "\n".join(render_fiche(c, root) for c in facts) + "</div>"
 
 
 def render_filter(facts):
@@ -690,12 +872,12 @@ def build_body(facts, archive, status, now, root):
 <section class="news-section">
   <h3>{L5("Les faits de la semaine", "This week's events", "Los hechos de la semana", "Os factos da semana", "Die Ereignisse der Woche", "События недели")}</h3>
   <p class="tools-theme__desc">{LD({
-      "fr": "Classés par nombre de médias qui en parlent. Les titres sont ceux des articles, dans leur langue de publication (l'anglais) ; le titre ouvre l'article, les autres médias sont en dessous.",
-      "en": "Ranked by how many outlets cover them. Headlines are the articles' own, in their language of publication (English); the headline opens the article, the other outlets are listed below.",
-      "es": "Ordenados por número de medios que los cubren. Los titulares son los de los artículos, en su idioma de publicación (inglés); el titular abre el artículo y los demás medios aparecen debajo.",
-      "pt": "Ordenados pelo número de meios que os cobrem. Os títulos são os dos artigos, na língua de publicação (inglês); o título abre o artigo e os outros meios aparecem por baixo.",
-      "de": "Sortiert danach, wie viele Medien berichten. Die Überschriften stammen aus den Artikeln, in ihrer Erscheinungssprache (Englisch); die Überschrift öffnet den Artikel, die anderen Medien stehen darunter.",
-      "ru": "Отсортированы по числу СМИ, которые о них пишут. Заголовки взяты из статей, на языке публикации (английском); заголовок открывает статью, остальные СМИ указаны ниже."})}</p>
+      "fr": "Classés par nombre de médias qui en parlent. Les titres sont ceux des articles, dans leur langue de publication (l'anglais) ; clique dessus pour ouvrir la fiche du fait, ou sur un média pour lire son article.",
+      "en": "Ranked by how many outlets cover them. Headlines are the articles' own, in their language of publication (English); click it to open the event's sheet, or an outlet to read its article.",
+      "es": "Ordenados por número de medios que los cubren. Los titulares son los de los artículos, en su idioma de publicación (inglés); haz clic en él para abrir la ficha, o en un medio para leer su artículo.",
+      "pt": "Ordenados pelo número de meios que os cobrem. Os títulos são os dos artigos, na língua de publicação (inglês); clica nele para abrir a ficha, ou num meio para ler o artigo.",
+      "de": "Sortiert danach, wie viele Medien berichten. Die Überschriften stammen aus den Artikeln, in ihrer Erscheinungssprache (Englisch); klicke darauf für den Steckbrief oder auf ein Medium für dessen Artikel.",
+      "ru": "Отсортированы по числу СМИ, которые о них пишут. Заголовки взяты из статей, на языке публикации (английском); нажми на него, чтобы открыть карточку, или на СМИ, чтобы прочитать статью."})}</p>
   {history}
   {listing}
 </section>
@@ -734,7 +916,7 @@ DESC = ("Geopolitics of the week: up to twenty key events worldwide, picked auto
         "outlets on every continent, updated every 6 hours.")
 
 
-def retarget(template, body):
+def retarget(template, body, extra=""):
     s = re.sub(r"<title[^>]*>.*?</title>", lambda m: TITLE_TAG, template, count=1, flags=re.S)
     for attr in ['name="description"', 'itemprop="description"', 'name="twitter:description"', 'property="og:description"']:
         s = re.sub(rf'(<meta {attr} content=")[^"]*(")', lambda m: m.group(1) + DESC + m.group(2), s, count=1)
@@ -750,9 +932,10 @@ def retarget(template, body):
 {body}
             </div>
         </article>
+{extra}
     </main>"""
     s = re.sub(r'<main class="post"[^>]*>.*?</main>', lambda m: main, s, count=1, flags=re.S)
-    return s.replace("</body>", '<script src="/js/geo.js" defer></script>\n</body>', 1)
+    return s.replace("</body>", '<script src="/js/news.js" defer></script>\n<script src="/js/geo.js" defer></script>\n</body>', 1)
 
 
 # --------------------------------------------------------------------------- programme principal
@@ -804,7 +987,7 @@ def main(argv=None):
     week, facts = week_facts(items, now)
     chosen = select(facts)
     template = (root / "about" / "index.html").read_text(encoding="utf-8")
-    page = retarget(template, build_body(chosen, items, status, now, root))
+    page = retarget(template, build_body(chosen, items, status, now, root), render_fiches(chosen, root))
     out = root / "geopolitics" / "index.html"
     out.parent.mkdir(exist_ok=True)
     out.write_text(page, encoding="utf-8")
@@ -820,6 +1003,9 @@ def main(argv=None):
     for c in chosen:
         print(f"  {span_days(c):<14} {c['region']:<5} {','.join(c['countries']) or '-':<12} "
               f"{len(c['sources'])} médias  {c['lead']['title'][:100]}")
+        fig = kd.figures(c["members"], SOURCE_NAMES)
+        print(f"{'':>24}= {kd.kind_of(c['members'])}, morts {sorted(fig['dead'])}, blessés {sorted(fig['hurt'])}, "
+              f"extraits : {' | '.join(m['x'][:70] for m in pick_extracts(c)) or 'aucun'}")
         for m in c["members"][:8]:
             if m is not c["lead"]:
                 print(f"{'':>24}· {SOURCE_NAMES[m['source']]:<14} {m['title'][:90]}")

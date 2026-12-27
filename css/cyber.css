@@ -857,22 +857,22 @@
 
 /* ---------- Page Géopolitique (scripts/geo/build_geo.py, js/geo.js) ---------- */
 /* Couleur par région du monde (--k), partagée par la ligne, son étiquette et le filtre */
-:root .geo-row--eu { --k: var(--c-sky); }
-:root .geo-row--mena { --k: var(--c-orange); }
-:root .geo-row--af { --k: var(--c-green); }
-:root .geo-row--as { --k: var(--c-red); }
-:root .geo-row--na { --k: var(--c-violet); }
-:root .geo-row--la { --k: var(--c-teal); }
-:root .geo-row--oc { --k: var(--c-gold); }
-:root .geo-row--world { --k: var(--c-grey); }
+:root .geo-row--eu:is(.news-row, .news-chip, .fiche) { --k: var(--c-sky); }
+:root .geo-row--mena:is(.news-row, .news-chip, .fiche) { --k: var(--c-orange); }
+:root .geo-row--af:is(.news-row, .news-chip, .fiche) { --k: var(--c-green); }
+:root .geo-row--as:is(.news-row, .news-chip, .fiche) { --k: var(--c-red); }
+:root .geo-row--na:is(.news-row, .news-chip, .fiche) { --k: var(--c-violet); }
+:root .geo-row--la:is(.news-row, .news-chip, .fiche) { --k: var(--c-teal); }
+:root .geo-row--oc:is(.news-row, .news-chip, .fiche) { --k: var(--c-gold); }
+:root .geo-row--world:is(.news-row, .news-chip, .fiche) { --k: var(--c-grey); }
 :root .geo-row__head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
 :root .geo-row__head .news-date, :root .geo-row__head .news-kind { margin-right: 0; }
 :root .geo-countries { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; font-size: 0.8rem; color: var(--muted); }
 :root .geo-country { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 :root main img.geo-flag { width: 20px; height: 15px; border-radius: 2px; box-shadow: 0 0 0 1px var(--border); }
-:root .post-content .geo-title { display: block; width: fit-content; margin-top: 5px; border: 0; background: none; box-shadow: none; font-weight: 600; color: var(--text-strong); text-decoration: none; }
-:root .post-content a.geo-title:hover { color: var(--k); }
-:root .post-content a.geo-title:focus-visible { outline: 1px solid var(--k); outline-offset: 3px; border-radius: 3px; }
+:root .post-content .geo-title { border: 0; background: none; box-shadow: none; font-weight: 600; color: var(--text-strong); text-decoration: none; }
+:root .geo-row .news-open { margin-top: 5px; }
+:root .geo-quote { quotes: "“" "”"; }
 :root .geo-filter { display: none; flex-wrap: wrap; gap: 6px; margin: -8px 0 24px; }
 :root.geo-js .geo-filter { display: flex; }
 :root .geo-chip__n { margin-left: 3px; opacity: 0.7; }

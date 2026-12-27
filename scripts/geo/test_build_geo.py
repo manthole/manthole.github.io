@@ -26,7 +26,8 @@ def item(title, source, hours_ago=1, summary="", url=None):
     tw = set(bg.words(title))
     terms = [w for w in dict.fromkeys(bg.words(summary)) if w not in tw][:20]
     return {"id": hashlib.sha1(url.encode()).hexdigest()[:16], "title": title, "url": url, "source": source,
-            "date": (NOW - dt.timedelta(hours=hours_ago)).isoformat(timespec="seconds"), **tags, "ts": terms}
+            "date": (NOW - dt.timedelta(hours=hours_ago)).isoformat(timespec="seconds"), **tags, "ts": terms,
+            "x": bg.extract(summary, title)}
 
 
 class Countries(unittest.TestCase):
@@ -241,6 +242,52 @@ class Archive(unittest.TestCase):
         # retenu par une ancienne version des règles : la règle actuelle nettoie l'archive
         stampede = dict(week()[2], id="1" * 16, title="Stampede at Christmas charity event in Nigeria leaves 19 dead")
         self.assertEqual(bg.merge([old, sport, stampede], [], NOW), [])
+
+
+class Fiches(unittest.TestCase):
+    def test_every_kind_is_written_in_six_languages(self):
+        for k in bg.kd.KINDS:
+            for t in (bg.kd.LABEL[k], bg.kd.DEFINITION[k], *bg.kd.WATCH[k]):
+                self.assertEqual(len(t), 6, k)
+        self.assertEqual(set(bg.ORG_NAMES), set(geo.ORG_REGION))
+
+    def test_kind(self):
+        for title, kind in [("Boko Haram kills 56 Chadian soldiers", "conflict"),
+                            ("Serbia votes in presidential election", "election"),
+                            ("US and China extend trade truce despite tariffs", "economy"),
+                            ("US warship spotted off Cuba as fears of military strike mount", "tension")]:
+            self.assertEqual(bg.kd.kind_of([{"title": title}]), kind, title)
+
+    def test_figures(self):
+        def fig(t):
+            f = bg.kd.figures([{"title": t, "source": "bbc"}], bg.SOURCE_NAMES)
+            return sorted(f["dead"]), sorted(f["hurt"])
+        self.assertEqual(fig("Boko Haram attack killed 56 Chadian soldiers, wounded 145"), ([56], [145]))
+        self.assertEqual(fig("Seven killed, 60 wounded in drone strike"), ([7], [60]))
+        self.assertEqual(fig("Israeli strikes on Gaza kill at least 11, including child"), ([11], []))
+        self.assertEqual(fig("More than 1,200 people were killed"), ([1200], []))
+        for t in ["Man killed 3 days ago", "Strike kills 12-year-old child", "Leader killed 2024 rival", "Deal worth 57% more"]:
+            self.assertEqual(fig(t), ([], []), t)
+
+    def test_extract_is_short(self):
+        x = bg.extract("SEOUL, Dec. 27 (Yonhap) -- " + "The president met ministers from several countries " * 10, "Lee chairs meeting")
+        self.assertTrue(x.startswith("The president"))
+        self.assertLessEqual(len(x), bg.EXTRACT_MAX)
+        self.assertEqual(bg.extract("Same title here", "Same title here"), "")
+
+    def test_each_fact_opens_its_sheet(self):
+        facts = bg.select(bg.cluster(week()))
+        rows = "".join(bg.render_fact(c, ROOT) for c in facts)
+        sheets = bg.render_fiches(facts, ROOT)
+        for c in facts:
+            self.assertIn(f'href="#{bg.fiche_id(c)}"', rows)
+            self.assertEqual(sheets.count(f'id="{bg.fiche_id(c)}"'), 1)
+        self.assertIn("Ce qui s'est passé", sheets)
+
+    def test_sheet_escapes_feed_text(self):
+        it = item("Israel and Lebanon ceasefire talks", "bbc", 2,
+                  "Negotiators <img src=x onerror=alert(1)> from several countries gathered in Geneva on Sunday evening")
+        self.assertNotIn("<img src=x", bg.render_fiches(bg.cluster([it]), ROOT))
 
 
 class Page(unittest.TestCase):
