@@ -38,6 +38,7 @@ sys.path.insert(0, str(HERE.parent / "news"))
 import build_news as bn  # noqa: E402  (téléchargement, lecture des flux, langues, échappement)
 import countries as geo  # noqa: E402
 import kinds as kd  # noqa: E402
+import periods  # noqa: E402
 
 from build_news import L5, LD, LANGS, e, parse_date  # noqa: E402
 
@@ -496,6 +497,29 @@ def cluster(items):
     return out
 
 
+def locate(weights, orgs):
+    """Pays concernés, pays qui situent le fait, région."""
+    involved = []
+    if weights:
+        top = weights.most_common(1)[0][1]
+        involved = [c for c, w in weights.most_common() if w >= 0.3 * top][:4]
+    # Les États-Unis agissent partout : quand un autre pays est concerné, c'est lui qui situe le fait
+    # (navires américains au large de Cuba : Amérique latine ; trêve commerciale avec la Chine : Asie).
+    core = [c for c in involved if c != "US"] or involved
+    region = geo.WORLD
+    if core:
+        by_region = Counter()
+        for c in core:
+            by_region[geo.COUNTRIES[c]] += weights[c]
+        ranked = by_region.most_common()
+        region = ranked[0][0]
+        if len(ranked) > 1 and ranked[1][1] >= 0.8 * ranked[0][1]:
+            region = geo.WORLD
+    elif orgs:
+        region = geo.ORG_REGION[orgs.most_common(1)[0][0]]
+    return involved, core, region
+
+
 def describe(members, vecs):
     """Un fait : sources distinctes, dates, pays concernés, région, titre affiché."""
     total = {}
@@ -517,24 +541,7 @@ def describe(members, vecs):
             weights[c] += 1
         for o in m["_ot"] + m.get("os", []):
             orgs[o] += 1
-    involved = []
-    if weights:
-        top = weights.most_common(1)[0][1]
-        involved = [c for c, w in weights.most_common() if w >= 0.3 * top][:4]
-    # Les États-Unis agissent partout : quand un autre pays est concerné, c'est lui qui situe le fait
-    # (navires américains au large de Cuba : Amérique latine ; trêve commerciale avec la Chine : Asie).
-    core = [c for c in involved if c != "US"] or involved
-    region = geo.WORLD
-    if core:
-        by_region = Counter()
-        for c in core:
-            by_region[geo.COUNTRIES[c]] += weights[c]
-        ranked = by_region.most_common()
-        region = ranked[0][0]
-        if len(ranked) > 1 and ranked[1][1] >= 0.8 * ranked[0][1]:
-            region = geo.WORLD
-    elif orgs:
-        region = geo.ORG_REGION[orgs.most_common(1)[0][0]]
+    involved, core, region = locate(weights, orgs)
 
     def lead_score(pair):
         m, v = pair
@@ -566,6 +573,8 @@ def describe(members, vecs):
 
 
 def rank_key(c):
+    if "score" in c:   # faits du mois et de l'année (periods.py)
+        return (c["score"], 0, c["date"])
     return (len(c["sources"]), len(c["members"]), c["date"])
 
 
@@ -588,10 +597,13 @@ def select(facts, limit=MAX_FACTS):
         if c["primary"]:
             per_country[c["primary"]] += 1
 
+    def multi(c):
+        return c["solid"] if "solid" in c else len(c["sources"]) >= 2
+
     def solid(c):
         # un seul média suffit pour représenter une région ou une catégorie, si le titre parle
         # bien de géopolitique ou si le fait oppose ou relie plusieurs pays
-        return len(c["sources"]) >= 2 or c["geo_title"]
+        return multi(c) or c["geo_title"]
 
     for region in geo.REGIONS:
         for c in ranked:
@@ -610,7 +622,7 @@ def select(facts, limit=MAX_FACTS):
     for c in ranked:
         if len(chosen) >= limit:
             break
-        if c in chosen or len(c["sources"]) < 2 or not fits(c):
+        if c in chosen or not multi(c) or not fits(c):
             continue
         take(c)
     return sorted(chosen, key=rank_key, reverse=True)
