@@ -36,13 +36,25 @@ MONTHS = ("January", "February", "March", "April", "May", "June", "July", "Augus
 SKIP_SECTIONS = re.compile(r"sport|arts? and culture|disaster|health|environment|recent deaths", re.I)
 CORE_SECTIONS = re.compile(r"armed conflict|international relations|politics and elections", re.I)
 # sujets trop larges pour être un fait : on prend le sujet du dessous
-BROAD = re.compile(r"^(?:Middle Eastern crisis|War on terror|Islamic State|Terrorism|Impact of|Spillover of|List of|Timeline of)", re.I)
+BROAD = re.compile(r"^(?:Middle Eastern crisis|(?:Economic |Humanitarian )?impact of|War on terror|Islamic State|Terrorism|Spillover of|List of|Timeline of)", re.I)
 # un article qui décrit un événement (et non un pays, une personne ou un lieu)
 EVENT = re.compile(
     r"\b(?:19|20)\d\d\b|\b(?:wars?|conflicts?|crisis|insurgency|elections?|referendum|strikes?|airstrikes?|attacks?|offensive|"
     r"protests?|coup|agreement|memorandum|treaty|accords?|summit|invasion|sanctions|assassination|killing|blockade|massacre|"
     r"intervention|operation|cyberattacks?|hack|dispute|talks|negotiations|genocide|occupation|tariffs?|trade war|ceasefire|"
     r"impeachment|trial|resignation|revolution|uprising|expansion|annexation|clashes|bombing|siege|raid)\b", re.I)
+
+
+
+def is_event(title, year):
+    """Vrai si l'article décrit un événement précis et actuel : ni un article général (« Cyberattack »),
+    ni un événement d'une année passée (le référendum de 2019 pour un vote de 2026)."""
+    if not EVENT.search(title):
+        return False
+    years = [int(y) for y in re.findall(r"\b(?:19|20)\d\d\b", title)]
+    if years and "present" not in title and max(years) < year - 1:
+        return False
+    return bool(years or re.search(r"\s[A-Z]", title) or geo.countries(title))
 
 
 # --------------------------------------------------------------------------- API
@@ -247,7 +259,7 @@ def parse_day(text, day):
     return out
 
 
-DATE = re.compile(r"^(" + "|".join(MONTHS) + r")\s+(\d{1,2})\b(?:\s*[–—-]\s*(?:(?:" + "|".join(MONTHS)
+DATE = re.compile(r"^(" + "|".join(MONTHS) + r")\s+(\d{1,2})\b(?:\s*(?:[–—-]|to|and)\s*(?:(?:" + "|".join(MONTHS)
                   + r")\s+)?\d{1,2}\b)?\s*[–—:-]?\s*(.*)$")
 
 
@@ -284,11 +296,8 @@ def parse_year(text, year):
 def topic_of(ev):
     """Article qui regroupe l'événement : le sujet le plus haut qui ne soit pas trop large."""
     topics = [t for t in ev["topics"] if not BROAD.match(t)]
-    for t in topics:
-        if EVENT.search(t):
-            return t
-    for t in ev["links"]:
-        if EVENT.search(t):
+    for t in topics + ev["links"]:
+        if is_event(t, ev["day"].year) and not BROAD.match(t):
             return t
     return None
 
@@ -301,7 +310,8 @@ def relevant(ev, bg):
         return False
     if CORE_SECTIONS.search(ev.get("section", "")):
         return True
-    return bool(bg.GEO.search(text))
+    # une avancée technologique compte même sans mot politique (« Artemis II… »)
+    return bool(bg.GEO.search(text)) or kd.kind_of([{"title": ev["text"]}]) in ("cyber", "ai", "tech")
 
 
 def make_fact(title, events, bg, prefix, title_is_article=True, curated=None):
@@ -316,6 +326,9 @@ def make_fact(title, events, bg, prefix, title_is_article=True, curated=None):
         for o in geo.organisations(ev["text"]):
             orgs[o] += 1
     involved, core, region = bg.locate(weights, orgs)
+    title_orgs = geo.organisations(title)
+    if title_orgs and not geo.countries(title):  # élection à l'ONU : les pays cités sont ceux des candidats
+        involved, core, region = [], [], geo.ORG_REGION[title_orgs[0]]
     kind = kd.kind_of([{"title": title, "x": ""}] * max(1, len(events) // 4) + [{"title": x["text"]} for x in events])
     names = Counter(n for ev in events for n in {s[0] for s in ev.get("sources", [])})
     days = {ev["day"] for ev in events}
@@ -337,7 +350,9 @@ def key_events(events, since):
         slots = defaultdict(list)
         for ev in events:
             slots[(ev["day"] - t0).days * MAX_EVENTS // span].append(ev)
-        chosen = [max(v, key=lambda x: (bool(x.get("curated")), len(x.get("sources", [])), len(x["links"]))) for _, v in sorted(slots.items())]
+        first = [events[0]] if (t0 - since).days > 10 else []   # le début, s'il a eu lieu pendant la période
+        chosen = first + [max(v, key=lambda x: (bool(x.get("curated")), len(x.get("sources", [])), len(x["links"]))) for _, v in sorted(slots.items())]
+        chosen = [x for i, x in enumerate(chosen) if x not in chosen[:i]]
     return [{"d": iso(x["day"]), "t": x["text"], "s": x.get("sources", [])[:3]} for x in chosen]
 
 
@@ -352,7 +367,9 @@ def month_candidates(events, bg):
         f = make_fact(t[1:] if alone else t, evs, bg, "f-m-", not alone)
         f["score"] = f["days"] + 0.5 * min(len(f["outlets"]), 12)
         f["solid"] = f["days"] >= 2 or len(f["outlets"]) >= 2
-        out.append(f)
+        # une nouvelle économique isolée et nationale (une banque qui ferme) n'est pas géopolitique
+        if not (alone and f["cat"] == "industry" and len(f["countries"]) < 2):
+            out.append(f)
     return out
 
 
@@ -427,18 +444,20 @@ def build(now, bg, log=print):
     for y in sorted({days[-1].year, today.year}):
         page = wikitext([str(y)]).get(str(y), "")
         got = [x for x in parse_year(page, y) if since_y <= x["day"] <= today]
-        kept = [x for x in got if relevant(x, bg) and not (bg.MISHAP.search(x["text"]) and not EVENT.search(" ".join(x["links"])))]
+        kept = [x for x in got if relevant(x, bg) and not (bg.MISHAP.search(x["text"]) and not bg.GEO.search(x["text"]))]
         log(f"page {y} : {len(got)} événements dans la période, {len(kept)} géopolitiques")
         curated += kept
     for x in curated:
         x["curated"] = True
-        article = next((t for t in x["links"] if EVENT.search(t)), None)
+        article = next((t for t in x["links"] if is_event(t, x["day"].year)), None)
         cands.append(make_fact(article or x["text"], [x], bg, "f-y-", bool(article), curated=x["text"]))
     year = combine(enrich(cands[:350] + [c for c in cands[350:] if c["curated"]]), bg, "f-y-")
     for f in year:
-        f["score"] = 3 * math.log2(1 + f["days"]) + 1.5 * math.log2(1 + f.get("langs", 0)) + (6 if f["curated"] else 0)
+        f["score"] = 3 * math.log2(1 + f["days"]) + 1.5 * math.log2(1 + f.get("langs", 0)) + (9 if f["curated"] else 0)
         f["solid"] = True
     log(f"année : {len(year)} sujets")
+    for f in sorted(year, key=lambda f: -f["score"])[:45]:
+        log(f"  {f['score']:.1f} {f['cat']:<9} {f['region']:<5} {','.join(f['countries'])} {f['days']}j {'*' if f['curated'] else ' '} {f['title']['en'][:90]}")
     year = bg.select(year)
     localise(month + year)
     return {"month": [finish(f, since) for f in month], "year": [finish(f, since_y) for f in year]}

@@ -625,6 +625,14 @@ def select(facts, limit=MAX_FACTS):
         if c in chosen or not multi(c) or not fits(c):
             continue
         take(c)
+    # période calme : le plafond par catégorie cède plutôt que d'afficher moins de faits
+    for c in ranked:
+        if len(chosen) >= limit:
+            break
+        if (c not in chosen and multi(c) and per_region[c["region"]] < MAX_PER_REGION.get(c["region"], DEFAULT_PER_REGION)
+                and (c["primary"] is None or per_country[c["primary"]] < MAX_PER_COUNTRY)
+                and per_cat[c["cat"]] < DEFAULT_PER_REGION + 2):
+            take(c)
     return sorted(chosen, key=rank_key, reverse=True)
 
 
